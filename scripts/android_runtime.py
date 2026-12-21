@@ -107,6 +107,93 @@ function khAndroidBudget(dt){
                      b""" post.uniforms.pic.value=target.texture;post.uniforms.depthMap.value=target.depthTexture;
  post.uniforms.khAndroidDetail.value=kh47Mobile&&mode===1&&khAndroidTier>0&&!flight&&!kh47Recovery&&!kh51BudgetRescue&&!v18PhotoOn ? .42 : 0;""",
                      "High-only SDR detail without touching Photo Focus")
+        data = patch(
+            b"const atmosphere={rainRoad:",
+            b"const atmosphere={khAndroidSurface:{value:0},khAndroidContact:{value:new T.Vector4()},rainRoad:",
+            "mobile world detail uniforms")
+        data = patch(
+            b"uniform float t;uniform sampler2D v9LampMap;",
+            b"uniform float khAndroidSurface;uniform vec4 khAndroidContact;\nuniform float t;uniform sampler2D v9LampMap;",
+            "world shader quality guard")
+        data = patch(
+            b" ro=mix(.93,.18,wetness);",
+            b""" if(khAndroidSurface>.5){
+   float nearRoad=1.-smoothstep(11.,39.,depth);
+   float gritRelief=(fine.r-.5)*.24+(grain-.5)*.16;
+   base*=1.+gritRelief*nearRoad*(1.-.45*wetness);
+   base*=mix(vec3(.96,1.01,1.045),vec3(1.05,1.012,.95),edgeWear*.72);
+ }
+ ro=mix(.93,.18,wetness);""",
+            "layered asphalt aggregate")
+        data = patch(
+            b""" base=mix(vec3(.098,.107,.027),vec3(.24,.125,.052),smoothstep(.28,.65,patches.b))*mix(.45,1.22,patches.r);
+ }""",
+            b""" base=mix(vec3(.098,.107,.027),vec3(.24,.125,.052),smoothstep(.28,.65,patches.b))*mix(.45,1.22,patches.r);
+ if(khAndroidSurface>.5){
+   float soil=smoothstep(.40,.72,patches.b);
+   float coverage=1.-smoothstep(9.,43.,depth);
+   vec3 tuft=texture2D(ageTex,P.xz*vec2(.57,.66)).rgb;
+   vec3 soilGrain=texture2D(stoneTex,P.xz*vec2(1.46,1.22)).rgb;
+   vec3 lush=mix(vec3(.045,.091,.019),vec3(.117,.185,.053),smoothstep(.25,.75,tuft.g));
+   vec3 dirt=mix(vec3(.136,.085,.043),vec3(.233,.152,.078),soilGrain.r);
+   vec3 terrain=mix(lush,dirt,soil)*mix(.73,1.20,patches.r);
+   terrain*=1.+(soilGrain.g-.5)*.15*coverage;
+   base=mix(base,terrain,.57+.22*coverage);
+ }
+ }""",
+            "distance-faded grass and soil material")
+        data = patch(
+            b""" if(P.x>67.8&&P.x<80.2&&P.z< -22.91""",
+            b""" if(khAndroidSurface>.5){
+   float direct=clamp(n.y*.36+dot(n,normalize(vec3(-.58,.6,.47)))*.55,0.,1.);
+   vec3 grade=mix(vec3(.88,.94,1.045),vec3(1.13,1.055,.965),direct);
+   col*=mix(vec3(1.),grade,.74*daylight);
+   if(khAndroidContact.w>.5&&n.y>.55&&abs(P.y-khAndroidContact.z)<.48){
+     vec2 q=(P.xz-khAndroidContact.xy);
+     float core=1.-smoothstep(.10,.46,length(q));
+     float penumbra=1.-smoothstep(.18,.82,length((q-vec2(.16,-.11))*vec2(.84,1.16)));
+     col*=1.-(.35*core+.21*penumbra)*(.55+.45*daylight);
+   }
+ }
+ if(P.x>67.8&&P.x<80.2&&P.z< -22.91""",
+            "directional daylight and player contact shadow")
+        data = patch(
+            b"const street=new T.Scene();street.background=hdr?skyTexture:new T.Color(0x91a9b5)",
+            b"""const street=new T.Scene();street.background=hdr?skyTexture:new T.Color(0x91a9b5)
+const khAndroidSky=new T.Mesh(new T.SphereGeometry(280,24,12),new T.ShaderMaterial({
+ side:T.BackSide,depthTest:false,depthWrite:false,uniforms:{phase:atmosphere.period,wet:atmosphere.rainRoad},
+ vertexShader:'varying vec3 viewDir;void main(){viewDir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:`varying vec3 viewDir;
+ uniform float phase,wet;
+ float hash21(vec2 n){return fract(sin(dot(n,vec2(127.1,311.7)))*43758.5453);}
+ float skyNoise(vec2 p){vec2 f=fract(p),i=floor(p);f=f*f*(3.-2.*f);return mix(mix(hash21(i),hash21(i+vec2(1.,0.)),f.x),mix(hash21(i+vec2(0.,1.)),hash21(i+1.),f.x),f.y);}
+ void main(){
+   vec3 ray=normalize(viewDir);
+   float h=clamp(ray.y,0.,1.),day=1.-step(1.5,phase),night=step(2.5,phase);
+   vec3 low=mix(vec3(.49,.59,.69),vec3(.60,.49,.38),(1.-step(.5,phase))*.32);
+   vec3 high=vec3(.105,.231,.42);
+   vec3 sky=mix(low,high,pow(h,.66));
+   vec2 cloudP=ray.xz/(.48+h)*vec2(2.2,3.4);
+   float feather=skyNoise(cloudP)*.71+skyNoise(cloudP*2.01+1.6)*.29;
+   float clouds=smoothstep(.57,.79,feather)*smoothstep(.035,.23,h)*.39;
+   sky=mix(sky,vec3(.62,.67,.72),clouds);
+   sky=mix(sky,vec3(.30,.37,.45),wet*.33);
+   vec3 late=mix(vec3(.23,.21,.27),vec3(.058,.078,.16),h);
+   vec3 dark=mix(vec3(.020,.034,.078),vec3(.004,.009,.027),h);
+   gl_FragColor=vec4(mix(mix(late,dark,night),sky,day),1.);
+ }`
+}));
+khAndroidSky.visible=false;khAndroidSky.frustumCulled=false;khAndroidSky.renderOrder=-200;street.add(khAndroidSky);""",
+            "Android gradient sky and procedural cloud wisps")
+        data = patch(
+            b" renderer.setRenderTarget(target);renderer.render(street,camera);if(mounted&&!thirdPerson&&!avatar.r.visible)showBars()",
+            b""" const worldQuality=kh47Mobile&&mode===1&&khAndroidTier>0&&!kh47Recovery&&!kh51BudgetRescue&&!kh34Forced;
+ window.kh24Graphics.androidWorldDetail=worldQuality;
+ atmosphere.khAndroidSurface.value=worldQuality?1:0;
+ atmosphere.khAndroidContact.value.set(x,z,worldQuality&&!flight&&!controlled&&!mounted?kh28WalkGround(x,z):0,worldQuality&&!flight&&!controlled&&!mounted?1:0);
+ khAndroidSky.visible=worldQuality;khAndroidSky.position.copy(camera.position);
+ renderer.setRenderTarget(target);renderer.render(street,camera);if(mounted&&!thirdPerson&&!avatar.r.visible)showBars()""",
+            "apply world quality only in Android High")
         return patch(
           b" let [hz,top,len]=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name]",
           b" const toneSpec=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name];if(!toneSpec)return;const [hz,top,len]=toneSpec", "guard unsupported ambient animal cue")
