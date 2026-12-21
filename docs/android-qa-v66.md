@@ -20,6 +20,12 @@
 | Akola and world data | Diagnostic loaded 83 city buildings, 14 roads and 23 traffic entries, observed a train, 50 NPCs and working traffic signal phases. Diagnostic placement at z=408 reached the area beyond the old cutoff. This was not a full drive from the village or a saved-checkpoint regression. |
 | Context and missing proof | A scripted car attempt did not establish that it entered a driven vehicle. The taxi/animal checks did not certify those flows; some extra assertions used private JS variables and are invalid as user-flow failures. Do not interpret an assertion harness error as a product bug. |
 
+## Focused candidate retest
+
+[Final candidate run](https://github.com/vishwajeetguru/khakata-game-apk/actions/runs/50745938888) passed all nine assertions. Measured Resume at 44 CSS px, verified a real tap closed Pause, and confirmed its amber background. Confirmed Face View is in the On foot editor, all three preview modes are present, and saving 110% Move size wrote the setting and closed the editor. Both Face View and Dismiss Eagle accepted real touch events. First-/third-person transitions were asserted through built-in game diagnostics. Pause → Map opened by touch and closed via Escape (Android Back mapping separately verified on the actual release).
+
+The motorcycle was mounted using a diagnostic fixture, not through organic boarding. Boost/Brake/Horn appeared in that context, and touching Get out exited the stopped motorcycle. This does not certify braking movement, horn audio, traffic driving or the car/passenger path. DSLR opened and closed; neither shutter export nor file save was asserted. 50 NPCs, road/city, train, horse rig, shops and timed signal states were present; this is not an end-to-end play-through of those features.
+
 ## Android-only control changes on this branch
 
 1. Joystick up, cancel and lost capture are handled at window capture phase and matched to the owning pointer. The input state is cleared before releasing capture; blur, background visibility and page hide also reset the input.
