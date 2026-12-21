@@ -29,6 +29,7 @@ body.kh48Mobile #khTouch button[data-kh48-control]{
   padding:0;border:1px solid #c1d4d79c;border-radius:50%;color:#eef9fa;
   background:#122632cb;box-shadow:0 3px 12px #0b172560;
 }
+body.kh48Mobile #khTouch .kh22Stick[hidden],
 body.kh48Mobile #khTouch button[data-kh48-control][hidden],
 body.kh48Mobile #khTouch button[data-kh48-control].kh48Off,
 body.kh48Mobile #khTouch:not(.kh22Flight) button[data-air=yes],
@@ -59,7 +60,7 @@ def android_runtime_bytes(path, data):
         data = patch(b"[[.66,145000],[.78,176000],[.61,118000]][mode]",
                      b"[[.66,145000],[.96,270000],[.61,118000]][mode]", "High SDR ceiling")
         data = patch(b"window.KHMobile.install({getKeys:()=>keys,look:",
-                     b"window.KHMobile.install({getKeys:()=>keys,lookSurface:canvas,lookSwipe:(dx,dy)=>kh57Look(dx*.004*v7Sensitivity,dy*.0036*v7Sensitivity),look:", "renderer touch surface")
+                     b"window.KHMobile.install({getKeys:()=>keys,lookSurface:canvas,boat:()=>!!controlled&&rowing&&!flight,leaveBoat:()=>land(),passenger:()=>!!controlled?.vehicle?.passenger,lookSwipe:(dx,dy)=>kh57Look(dx*.004*v7Sensitivity,dy*.0036*v7Sensitivity),look:", "renderer touch surface")
         return patch(b"blocked:()=>settings.open||mapOpen||!kh27Picker.hidden||window.kh28WheelOpen?.()||document.body.classList.contains('kh26TakingPhoto')",
                      b"blocked:()=>settings.open||mapOpen||!kh27Picker.hidden||window.kh28WheelOpen?.()||window.kh29LoadoutOpen?.()||v18PhotoOn||document.body.classList.contains('kh26TakingPhoto')", "modal-owned touch input")
     if path == "src/v48-mobile-layout.js":
@@ -162,6 +163,15 @@ def android_runtime_bytes(path, data):
         data = patch(b"const aim=extra('aim','Aim','<circle cx=\"12\" cy=\"12\" r=\"7\"/><path d=\"M12 7v10m-5-5h10\"/>'",
           b"const aim=extra('aim','Aim','<g data-glyph=\"standard\"><circle cx=\"12\" cy=\"12\" r=\"7\"/><path d=\"M12 7v10m-5-5h10\"/></g><path data-glyph=\"boxing\" d=\"M12 2l8 4v5c0 5-4 9-8 11-4-2-8-6-8-11V6z\"/>'", "Block shield icon")
         data = patch(b'''<path d="M12 2l2.2 6.2 6.5-2.2-3.1 6 4.4 4-6.3.4L12 22l-3.7-5.6-6.3-.4 4.4-4-3.1-6 6.5 2.2z"/>''', b'''<path data-glyph="standard" d="M12 2l2.2 6.2 6.5-2.2-3.1 6 4.4 4-6.3.4L12 22l-3.7-5.6-6.3-.4 4.4-4-3.1-6 6.5 2.2z"/><path data-glyph="boxing" d="M5 13V8a2 2 0 0 1 4 0V6a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v4c0 4-2 6-5 7H9c-3-2-5-4-5-7v-1c0-2 4-3 6 0m-1 8v2m7-2v2"/>''', "Punch fist icon")
+        data = patch(b"function tap(){const target=name==='interact'", b"function tap(){if(name==='interact'&&api.boat?.()){api.leaveBoat?.();return;}const target=name==='interact'", "return boat to ghat by touch")
+        data = patch(b"const exitState=window.kh38ExitState?.(),riding=!!api.vehicle?.(),seatHint=window.kh27VehicleHint?.();const action=exitState?",
+                     b"const afloat=!!api.boat?.(),passenger=!!api.passenger?.(),exitState=afloat?{stopped:true}:window.kh38ExitState?.(),riding=afloat||!!api.vehicle?.(),seatHint=window.kh27VehicleHint?.();const action=afloat?'Return to ghat':exitState?", "boat and passenger contexts")
+        data = patch(b"actions.querySelector('[data-action=horn]').hidden=!riding;",
+                     b"""actions.querySelector('[data-action=horn]').hidden=!riding||afloat||passenger;
+   run.hidden=afloat||passenger;jumpOrBrake.hidden=afloat||passenger;
+   const moveStick=root.querySelector('.kh22Move');
+   if(moveStick.hidden!==passenger){clear();moveStick.hidden=passenger;}""", "driver-only actions")
+        data = patch(b"onFoot=!api.vehicle?.()&&!flight",b"onFoot=!riding&&!flight","hide walking HUD on boats")
         return patch(b"window.addEventListener('blur',clear);document.addEventListener",
                      b"window.addEventListener('blur',clear);window.addEventListener('pagehide',clear);document.addEventListener",
                      "page lifecycle cleanup")
