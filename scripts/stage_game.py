@@ -2,7 +2,8 @@
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-import json, re, shutil, subprocess, sys
+import json, subprocess, sys
+from android_runtime import android_runtime_bytes
 
 upstream, dest = (Path(p).resolve() for p in sys.argv[1:3])
 lock = (Path(__file__).resolve().parents[1] / "upstream.lock").read_text().strip()
@@ -21,7 +22,7 @@ for path in tracked:
         raise SystemExit(f"Missing or non-regular upstream runtime file: {path}")
     target = dest / path
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(src, target)
+    target.write_bytes(android_runtime_bytes(path, src.read_bytes()))
 
 order = json.loads((upstream / "src/sections/order.json").read_text())
 if (upstream / "src/game.js").read_text() != "".join((upstream / name).read_text() for name in order):
@@ -39,14 +40,6 @@ class Refs(HTMLParser):
 parser=Refs()
 parser.feed((dest/"index.html").read_text())
 
-# Android-only: raise the warmed High resolution ceiling, not the boot or rescue ceilings.
-game = dest/"src/game.js"
-source = game.read_text()
-old = "[[.66,145000],[.78,176000],[.61,118000]][mode]"
-new = "[[.66,145000],[.96,270000],[.61,118000]][mode]"
-if source.count(old)!=1:
-    raise SystemExit("Android quality adaptation needs review for this upstream revision")
-game.write_text(source.replace(old,new))
-report={"sourceCommit":lock,"gameVersion":"v66-movement-fixes","fileCount":sum(p.is_file() for p in dest.rglob("*")),
+report={"sourceCommit":lock,"gameVersion":"v66-movement-fixes","androidControls":"pointer release, Face View layout, Resume contrast","fileCount":sum(p.is_file() for p in dest.rglob("*")),
         "graphics":{"highWarmPixelCap":270000,"browserHighWarmPixelCap":176000,"preservesAdaptiveFallback":True,"displayHDR":False}}
 print(json.dumps(report,indent=2))
