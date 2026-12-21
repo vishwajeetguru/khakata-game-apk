@@ -2,7 +2,7 @@
 
 ## Download for Android: Stability preview
 
-**[Download KHAKATA Stability APK](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.3.0-stability-preview/KHAKATA-Stability-0.3.0-preview.apk)** · Android 8.0+ · No GitHub sign-in needed
+**[Download KHAKATA Stability APK · v0.3.0-stability-preview](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.3.0-stability-preview/KHAKATA-Stability-0.3.0-preview.apk)** · Android 8.0+ · No GitHub sign-in needed
 
 - New compatibility test build. Start in **Balanced**. It targets up to 30 FPS, uses a smaller render buffer, and does not offer fixed 1080p. **High** is optional for the current session.
 - This installs as **KHAKATA Stability**, beside existing previews. Do not uninstall older apps or clear their data if you want to keep their saves; saves do not transfer.
@@ -10,7 +10,7 @@
 
 ## Older Full HD preview
 
-**[Download KHAKATA Full HD APK (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.2.0-full-hd-preview/KHAKATA-Full-HD-0.2.0-preview.apk)** · Android 8.0+ · No GitHub sign-in needed
+**[Download KHAKATA Full HD APK · v0.2.0-full-hd-preview (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.2.0-full-hd-preview/KHAKATA-Full-HD-0.2.0-preview.apk)** · Android 8.0+ · No GitHub sign-in needed
 
 - **Already have KHAKATA Full HD?** You don't need to download or reinstall this APK. It's the same preview.
 - **Installing Full HD for the first time?** Open the downloaded APK on your Android phone and tap **Install**. Keep the original **KHAKATA** installed: Full HD is a separate preview, and your original save does not transfer.
@@ -23,11 +23,13 @@ The preview APKs do **not** include in-app updates. When the signed update-enabl
 
 ## Original V66 Android preview (older build)
 
-**[Download the original KHAKATA APK (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.1.0-v66-preview/KHAKATA-0.1.0-v66-preview.apk)** · Existing original-app saves stay here.
+**[Download original KHAKATA APK · v0.1.0-v66-preview (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.1.0-v66-preview/KHAKATA-0.1.0-v66-preview.apk)** · Existing original-app saves stay here.
 
 The Android previews bundle the existing [KHAKATA browser game](https://github.com/vishwajeetguru/khakata-game) at V66. The browser release is independent. You need Android System WebView with WebGL2 support. Open the downloaded APK in Android and follow its install prompt. This is a sideloadable preview, not a Play Store release. If the app reports a graphics issue, try its offered Mobile Safe recovery or update Android System WebView.
 
 ## Graphics and build notes
+
+For every APK release, show the exact GitHub release tag in the README download label and link directly to that tag’s APK. Keep the current recommended build first and older builds clearly marked.
 
 The Full HD preview adds the single-stick Android HUD, High world-material effects and a true 1920×1080 option. The [release workflow](https://github.com/vishwajeetguru/khakata-game-apk/blob/release/full-hd-preview/.github/workflows/publish-full-hd-preview.yml) packages it under a separate Android identity so it will not replace the original app. Mobile HDR output and physical-phone FPS/thermals are not certified. The build instructions below describe the **original** V66 package from this branch; use the linked release workflow to see how the Full HD preview is built.
 
