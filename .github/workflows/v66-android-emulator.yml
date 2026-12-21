@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [before, high]
+        variant: [high]
     env:
       QA_VARIANT: ${{ matrix.variant }}
     steps:
@@ -56,9 +56,9 @@ jobs:
           hw.cpu.ncore=2
           hw.gpu.enabled=yes
           hw.gpu.mode=swiftshader
-          hw.lcd.width=540
-          hw.lcd.height=960
-          hw.lcd.density=240
+          hw.lcd.width=1080
+          hw.lcd.height=1920
+          hw.lcd.density=480
           hw.initialOrientation=landscape
           hw.keyboard=yes
           image.sysdir.1=system-images/android-34/default/x86_64/
@@ -98,7 +98,7 @@ jobs:
           "$bt/d8" --lib "$jarfile" --min-api 26 --output "$td/dex" "$td/classes.jar"
           if [[ "$QA_VARIANT" == before || "$QA_VARIANT" == high ]]; then
             patch_ref=d550ddf484775daafa0e8d75ffc0b27fe2f653c9
-            if [[ "$QA_VARIANT" == high ]]; then patch_ref=92084378745cecdb1ccceef03a41a91eb0e50238; fi
+            if [[ "$QA_VARIANT" == high ]]; then patch_ref=58b960147779e9ffe3ba867174089fdcf2cde840; fi
             curl -fsSL "https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/$patch_ref/scripts/android_runtime.py" -o "$td/android_runtime.py"
             PYTHONPATH="$td" python - evidence/game.apk "$td/copy.apk" <<'PY'
           import sys, zipfile
@@ -164,7 +164,7 @@ jobs:
           await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
           let next=0;const waiters=new Map();
           ws.addEventListener('message',e=>{const o=JSON.parse(e.data);if(waiters.has(o.id)){waiters.get(o.id)(o);waiters.delete(o.id);}});
-          const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++next;const t=setTimeout(()=>{waiters.delete(id);reject(Error(method+' timeout'));},55000);waiters.set(id,o=>{clearTimeout(t);o.error?reject(Error(JSON.stringify(o.error))):resolve(o.result)});ws.send(JSON.stringify({id,method,params}));});
+          const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++next;const t=setTimeout(()=>{waiters.delete(id);reject(Error(method+' timeout'));},70000);waiters.set(id,o=>{clearTimeout(t);o.error?reject(Error(JSON.stringify(o.error))):resolve(o.result)});ws.send(JSON.stringify({id,method,params}));});
           async function ev(expression){const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
           async function test(label,fn){try{const [pass,evidence]=await fn();report(label,!!pass,evidence);}catch(e){report(label,false,String(e));}}
           for(let i=0;i<120;i++){if(await ev('!!window.ready'))break;await delay(1000);}
@@ -175,31 +175,41 @@ jobs:
           async function tap(selector){const b=await box(selector);if(!b)throw Error('Not visible: '+selector);await touch('touchStart',[{x:b.x,y:b.y,id:1}]);await touch('touchEnd');await delay(500);return b;}
           async function key(code,key){await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',code,key});await cdp('Input.dispatchKeyEvent',{type:'keyUp',code,key});await delay(500);}
           await test('offline-ready-landscape-WebGL2',async()=>{const d=await ev('({ready:window.ready,h:innerHeight,w:innerWidth,graphics:window.kh24Graphics,android:/Android/.test(navigator.userAgent),origin:location.origin,online:navigator.onLine})');return [d.ready&&d.android&&d.w>d.h&&d.graphics.webgl2,d];});
-          const hi=process.env.QA_VARIANT==='high';
           const native=name=>writeFileSync('evidence/'+name+'.png',execFileSync('adb',['exec-out','screencap','-p']));
-          await test('High resolution and active world rendering',async()=>{
-            const d=await ev('({g:kh24Graphics,state:review.state})');
-            return [d.g.profile==='High (SDR)'&&d.g.renderSize[0]>=600&&(!hi||d.g.androidWorldDetail===true),d];
-          });
-          async function snapScene(name,u,v,yaw,pitch){
-            await ev('review.pose('+[u,v,yaw,pitch].join(',')+');criticalTest.camera("third");criticalTest.step(.1)');
-            await delay(3000);
-            const prev=await ev('({state:review.state,cam:playerDebug().camera,detail:kh24Graphics.androidWorldDetail,width:kh24Graphics.renderSize[0]})');
-            native(name); await delay(1600);
-            const next=await ev('({state:review.state,cam:playerDebug().camera,detail:kh24Graphics.androidWorldDetail,width:kh24Graphics.renderSize[0]})');
-            return [next.state[5]>prev.state[5],{prev,next}];
-          }
-          await test('Village gate and grass scene',()=>snapScene('village-detail',7,120,.785,-.047));
-          await test('Akola road and city scene',()=>snapScene('city-detail',0,280,Math.PI,-.07));
-          if(hi)await test('Low disables world details without affecting High preset',async()=>{
+          const state=()=>ev('(()=>{const c=[...document.querySelectorAll("body>canvas")].find(e=>e.width===kh24Graphics.renderSize[0]&&e.height===kh24Graphics.renderSize[1]);return {g:{...kh24Graphics},size:c&&[c.width,c.height],display:c&&[c.getBoundingClientRect().width,c.getBoundingClientRect().height],drawn:review.state[5],camera:playerDebug().camera}})()');
+          async function choose(name){
             await key('Escape','Escape');
-            const info=await ev('(()=>{return [...document.querySelectorAll("button.kh21Choice")].map((b,i)=>({i,t:b.textContent.trim(),visible:!!b.getClientRects().length})).filter(x=>x.visible).slice(0,3)})()');
-            const pick=async name=>{const d=info.find(x=>x.t.startsWith(name));if(!d)throw Error(JSON.stringify(info));const sel=await ev('(()=>{const node=document.querySelectorAll("button.kh21Choice")['+d.i+'];node.id="qa-world-choice";return "#qa-world-choice"})()');try{return await tap(sel)}finally{await ev('document.querySelector("#qa-world-choice")?.removeAttribute("id")')}};
-            await pick('Low');await key('Escape','Escape');await delay(1500);
-            const low=await ev('({p:kh24Graphics.profile,w:kh24Graphics.renderSize[0],world:kh24Graphics.androidWorldDetail})');
-            await key('Escape','Escape');await pick('High');await key('Escape','Escape');await delay(1500);
-            const high=await ev('({p:kh24Graphics.profile,w:kh24Graphics.renderSize[0],world:kh24Graphics.androidWorldDetail})');
-            return [low.p==='Low (SDR)'&&low.world===false&&high.p==='High (SDR)'&&high.world===true&&high.w>low.w,{low,high}];
+            const selector=await ev('(()=>{const all=[...document.querySelectorAll("button.kh21Choice")];const wanted=all.find(b=>b.getClientRects().length&&b.textContent.trim().startsWith('+JSON.stringify(name)+'));if(!wanted)return null;wanted.id="qa-fhd-choice";return "#qa-fhd-choice"})()');
+            if(!selector)throw Error('Missing graphics option: '+name);
+            await tap(selector);await ev('document.querySelector("#qa-fhd-choice")?.removeAttribute("id")');
+            const menu=await ev('({profile:document.querySelector("#kh50ActiveProfile")?.textContent,resolution:document.querySelector(".kh21Stats")?.textContent})');
+            if(name==='Full HD')native('full-hd-settings');
+            await key('Escape','Escape');return menu;
+          }
+          await ev('review.pose(7,120,.785,-.047);criticalTest.camera("third");criticalTest.step(.1)');
+          await delay(2000);
+          let baseline=await state();native('village-high-before');
+          await test('Full HD option renders native 1920 by 1080 on ground',async()=>{
+            const menu=await choose('Full HD');
+            let d;for(let k=0;k<8;k++){await delay(1100);d=await state();if(d.g.sceneRenderSize?.join('x')==='1920x1080'&&d.drawn>baseline.drawn+2)break;}
+            native('village-full-hd');
+            const saved=await ev('localStorage.getItem("khAndroidFhd")');
+            const exact=d.g.renderSize.join('x')==='1920x1080'&&d.size?.join('x')==='1920x1080'&&d.g.sceneRenderSize?.join('x')==='1920x1080'&&d.drawn>baseline.drawn;
+            return [exact&&saved==='1'&&!d.g.hdr,{before:baseline,actual:d,menu,saved}];
+          });
+          await test('Akola stays Full HD without silent scaling',async()=>{
+            await ev('review.pose(0,280,Math.PI,-.07);criticalTest.step(.1)');
+            const a=await state();
+            let b;for(let k=0;k<7;k++){await delay(1400);b=await state();if(b.drawn>a.drawn+1)break;}
+            native('akola-full-hd');
+            return [b.g.fhdActive&&b.g.sceneRenderSize?.join('x')==='1920x1080'&&b.drawn>a.drawn,b];
+          });
+          await test('Return to High and back to Full HD',async()=>{
+            const normalMenu=await choose('High');
+            await delay(1800);const normal=await state();
+            const savedOff=await ev('localStorage.getItem("khAndroidFhd")');
+            const fullMenu=await choose('Full HD');await delay(2500);const full=await state();
+            return [normal.g.renderSize[0]<1920&&!normal.g.fhdActive&&savedOff==='0'&&full.g.fhdActive&&full.g.renderSize.join('x')==='1920x1080',{normal,full,savedOff,normalMenu,fullMenu}];
           });
           ws.close();
           JS
@@ -211,7 +221,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: khakata-world-detail-${{ matrix.variant }}
+          name: khakata-full-hd-native
           path: |
             evidence/*.log
             evidence/*.txt
