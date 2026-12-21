@@ -60,25 +60,25 @@ def android_runtime_bytes(path, data):
         data = patch(b"[[.66,145000],[.78,176000],[.61,118000]][mode]",
                      b"[[.66,145000],[.96,270000],[.61,118000]][mode]", "High SDR ceiling")
         data = patch(b"window.KHMobile.install({getKeys:()=>keys,look:",
-                     b"window.KHMobile.install({getKeys:()=>keys,lookSurface:canvas,boat:()=>!!controlled&&!controlled.vehicle&&controlled.name==='नाव • Ghat'&&!flight,leaveBoat:()=>land(),passenger:()=>!!controlled?.vehicle?.passenger,lookSwipe:(dx,dy)=>kh57Look(dx*.004*v7Sensitivity,dy*.0036*v7Sensitivity),look:", "renderer touch surface")
+                     b"window.KHMobile.install({getKeys:()=>keys,lookSurface:canvas,boat:()=>!!controlled&&!controlled.vehicle&&/Ghat$/.test(controlled.name||'')&&!flight,leaveBoat:()=>land(),passenger:()=>!!controlled?.vehicle?.passenger,lookSwipe:(dx,dy)=>kh57Look(dx*.004*v7Sensitivity,dy*.0036*v7Sensitivity),look:", "renderer touch surface")
         data = patch(b"blocked:()=>settings.open||mapOpen||!kh27Picker.hidden||window.kh28WheelOpen?.()||document.body.classList.contains('kh26TakingPhoto')",
                      b"blocked:()=>settings.open||mapOpen||!kh27Picker.hidden||window.kh28WheelOpen?.()||window.kh29LoadoutOpen?.()||v18PhotoOn||document.body.classList.contains('kh26TakingPhoto')", "modal-owned touch input")
+        data = patch(b"profile:kh24HDR?'Auto':kh34Forced||kh23Phone||kh34Caveat?'Low (SDR)':'Auto (SDR)'",
+                     b"profile:kh24HDR?'Auto':kh34Forced||kh34Caveat?'Low (SDR)':kh23Phone?'High (SDR)':'Auto (SDR)'", "High startup label on Android")
         data = patch(b"let kh49ResizeTimer=0,kh50WarmBudget=false,kh51BudgetRescue=false;",
                      b"""let kh49ResizeTimer=0,kh50WarmBudget=false,kh51BudgetRescue=false;
-let khAndroidTier=0,khAndroidGood=0,khAndroidSlow=0,khAndroidPresented=0;
-const khAndroidTiers=[[.61,118000],[.86,200000],[1.12,330000]];
-window.kh24Graphics.androidTier=0;
+let khAndroidTier=1,khAndroidGood=0,khAndroidSlow=0;
+const khAndroidTiers=[[.61,118000],[.98,250000],[1.18,360000]];
+window.kh24Graphics.androidTier=1;
 function khAndroidBudget(dt){
  const g=window.kh24Graphics;
  if(mode!==1||kh47Recovery||kh34Forced||kh51BudgetRescue){g.androidTier=0;return;}
- khAndroidPresented++;
- const old=khAndroidTier, promote=old===0?.072:.035, demote=old===2?.054:.102;
- khAndroidGood=dt<promote?khAndroidGood+1:Math.max(0,khAndroidGood-2);
- khAndroidSlow=dt>demote?khAndroidSlow+1:Math.max(0,khAndroidSlow-1);
- // Try the clearer tier after safe startup. Then give the fallback hysteresis.
- if(old===0&&(khAndroidPresented===14||khAndroidGood>=45))khAndroidTier=1;
- else if(old===1&&khAndroidGood>=46)khAndroidTier=2;
- else if(old>0&&khAndroidSlow>=(old===2?22:37))khAndroidTier=old-1;
+ const old=khAndroidTier;
+ khAndroidGood=dt<.035?khAndroidGood+1:Math.max(0,khAndroidGood-2);
+ khAndroidSlow=dt>.054?khAndroidSlow+1:Math.max(0,khAndroidSlow-1);
+ // High starts at the clear baseline. Load control only retracts the optional boost.
+ if(old===1&&khAndroidGood>=46)khAndroidTier=2;
+ else if(old===2&&khAndroidSlow>=22)khAndroidTier=1;
  if(old!==khAndroidTier){khAndroidGood=khAndroidSlow=0;resize();}
  g.androidTier=khAndroidTier;
 }""", "frame-adaptive High quality tiers")
@@ -86,7 +86,7 @@ function khAndroidBudget(dt){
                      b"(mode===1&&!kh34Forced?khAndroidTiers[khAndroidTier]:(kh50WarmBudget?[[.66,145000],[.96,270000],[.61,118000]][mode]:[.61,118000]))",
                      "High tier drawing-buffer ceilings")
         data = patch(b"scale=1;slow=fast=0;resize();",
-                     b"scale=1;slow=fast=0;khAndroidTier=khAndroidGood=khAndroidSlow=khAndroidPresented=0;window.kh24Graphics.androidTier=0;resize();",
+                     b"scale=1;slow=fast=0;khAndroidTier=1;khAndroidGood=khAndroidSlow=0;window.kh24Graphics.androidTier=mode===1&&!kh34Forced&&!kh47Recovery&&!kh51BudgetRescue?1:0;resize();",
                      "reset render tier when changing quality")
         data = patch(b" if(kh47Mobile&&!kh52IOS&&mode===1&&window.ready&&!kh47Recovery&&!kh51BudgetRescue){\n",
                      b" if(kh47Mobile&&window.ready&&mode===1&&!flight){khAndroidBudget(dt);}\n else if(kh47Mobile&&!kh52IOS&&mode===1&&window.ready&&!kh47Recovery&&!kh51BudgetRescue){\n",
