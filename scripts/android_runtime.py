@@ -26,7 +26,7 @@ body.kh48Mobile #khTouch #kh44FaceView[data-kh48-control] {
 def android_runtime_bytes(path, data):
     patch = lambda before, after, label: replace_once(data, before, after, label)
     if path == "index.html":
-        return patch(b"</head>", _ANDROID_STYLE + b"</head>", "Android control styles")
+        return patch(b"<body>", _ANDROID_STYLE + b"<body>", "Android control styles")
     if path == "src/game.js":
         return patch(b"[[.66,145000],[.78,176000],[.61,118000]][mode]",
                      b"[[.66,145000],[.96,270000],[.61,118000]][mode]", "High SDR ceiling")
