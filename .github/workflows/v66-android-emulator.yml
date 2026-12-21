@@ -97,7 +97,7 @@ jobs:
           jar cf "$td/classes.jar" -C "$td/javac" .
           "$bt/d8" --lib "$jarfile" --min-api 26 --output "$td/dex" "$td/classes.jar"
           if [[ "$QA_VARIANT" == controls ]]; then
-            curl -fsSL 'https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/34b1e91488153ca04f226c0d932bc9e68f5d248e/scripts/android_runtime.py' -o "$td/android_runtime.py"
+            curl -fsSL 'https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/ea88f2bc86170071f82e8127e9e481604ea91847/scripts/android_runtime.py' -o "$td/android_runtime.py"
             PYTHONPATH="$td" python - evidence/game.apk "$td/copy.apk" <<'PY'
           import sys, zipfile
           from android_runtime import android_runtime_bytes
@@ -210,6 +210,7 @@ jobs:
           await test('On-foot control editor: Face View, preview modes and saved size',async()=>{
             await openPause();await tab('[data-tab=controls]');await tap('#kh48Customize');
             const d=await ev('(()=>{const sel=document.querySelector("#kh48Control"),p=document.querySelector("#kh48Mode");const face=[...sel.options].some(n=>n.value==="faceView"&&!n.hidden);const modes=[...p.options].map(e=>e.textContent);const n=document.querySelector("#kh48Size");n.value=110;n.dispatchEvent(new Event("input",{bubbles:true}));return {face,modes}})()');
+            const editShot=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/hud-editor.png',Buffer.from(editShot.data,'base64'));
             await tap('#kh48Layout [data-do=save]');
             const saved=await ev('({size:JSON.parse(localStorage.getItem("kh49AndroidLayout-1")||"{}").move?.scale,closed:document.querySelector("#kh48Layout").hidden})');
             await closePause();return [d.face&&d.modes.length===3&&saved.closed&&saved.size===110,{d,saved}];
@@ -217,6 +218,7 @@ jobs:
           await test('Bike context: Boost, Brake, Horn and stopped exit',async()=>{
             const rides=await ev('criticalTest.rides');const idx=rides.findIndex(n=>/bike|motor|scoot/i.test(n));await ev('criticalTest.mount('+Math.max(0,idx)+')');await delay(2800);
             const labels=await ev('({mount:review.ride[0],run:document.querySelector("[data-action=run]").getAttribute("aria-label"),brake:document.querySelector("[data-action=brake]").getAttribute("aria-label"),horn:!document.querySelector("[data-action=horn]").hidden,interaction:document.querySelector("[data-action=interact]").getAttribute("aria-label")})');
+            if(labels.mount){const bikeShot=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/hud-motorcycle.png',Buffer.from(bikeShot.data,'base64'));}
             let exit=null;if(labels.mount){try{exit=await tap('[data-action=interact]');await delay(2700);}catch{}}
             const out=!(await ev('!!review.ride[0]'));if(!out)await ev('criticalTest.exit()');
             return [!!labels.mount&&labels.run==="Boost"&&labels.brake==="Brake"&&labels.horn&&exit?.hit&&out,{labels,exit,out,rig:rides[Math.max(0,idx)]}];
@@ -257,13 +259,38 @@ jobs:
             return [ok.length===d.length&&ok.length>0,{total:d.length,verified:ok.length,fixtures:d}];
           });
           await test('Boat touch entry and exit at Ghat',async()=>{
-            await ev('review.pose(0,-105.2,0,0)');await delay(850);
+            await ev('review.pose(0,-104.75,0,0)');await delay(850);
             const hint=await ev('review.active');const b=await tap('[data-action=interact]');
             const on=await ev('({boat:review.control,exit:kh38ExitState?.(),label:document.querySelector("[data-action=interact]").getAttribute("aria-label")})');
             const x=await box('[data-action=interact]');if(x&&on.boat)await tap('[data-action=interact]');
             const off=!(await ev('!!review.control'));if(!off)await ev('criticalTest.exit()');
             return [b.hit&&/Ghat/.test(on.boat||'')&&off,{hint,on,off,exitTarget:x}];
           });
+          const cameraModes=async()=>{
+            const first=await ev('(()=>{criticalTest.camera("first");criticalTest.step(.08);return vehicleViewDebug()})()');
+            const third=await ev('(()=>{criticalTest.camera("third");criticalTest.step(.08);return vehicleViewDebug()})()');
+            const separation=Math.hypot(...first.camera.map((v,i)=>v-third.camera[i]));
+            return {first,third,separation};
+          };
+          async function seat(target, point, role){
+            const spot=await ev('(()=>{const [x,z,h]=('+point+');for(const side of [1,-1])for(const d of [1.65,2.25,2.9,3.45])for(const along of [0,1.5,-1.5]){review.pose(x+side*d*Math.cos(h)+along*Math.sin(h),z-side*d*Math.sin(h)+along*Math.cos(h),h,0);const hint=kh27VehicleHint();if(hint&&new RegExp('+JSON.stringify(target)+',"i").test(hint))return {hint,x,z};}return null})()');
+            if(!spot)return {ok:false,error:'No nearby matching seat'};
+            await delay(400);
+            const shown=await tap('[data-action=interact]');
+            const selector=await ev('(()=>{const b=[...document.querySelectorAll("#kh27SeatPicker button")];const i=b.findIndex(el=>!el.disabled&&el.textContent.includes('+JSON.stringify(role)+'));return i<0?null:"#kh27SeatPicker button:nth-of-type("+(i+1)+")"})()');
+            if(!selector){await key('Escape','Escape');return {ok:false,spot,shown,error:'Role not offered'};}
+            await tap(selector);await delay(1100);const angles=await cameraModes();
+            const mode=await ev('({name:review.control,passenger:kh37PassengerState().passenger,brake:!document.querySelector("[data-action=brake]").hidden,horn:!document.querySelector("[data-action=horn]").hidden})');
+            const exit=await box('[data-action=interact]');if(exit&&mode.name)await tap('[data-action=interact]');
+            const left=!(await ev('!!review.control'));if(!left)await ev('criticalTest.exit()');
+            return {ok:!!mode.name&&angles.separation>.15,spot,mode,angles,left};
+          }
+          for(const [label,point,needle,role] of [
+            ['Village bus','(()=>{const a=v14Test.busCity();return [a[0],a[1],-Math.PI/2]})()','bus|MSRTC','Passenger'],
+            ['Field tractor','(()=>{const t=review.tractors.field;return [...t.position,t.heading||0]})()','Tractor','Driver'],
+            ['Mountain tractor','(()=>{const t=review.tractors.mountain;return [...t.position,t.heading||0]})()','Tractor','Driver'],
+            ['Mahadev taxi','(()=>{const t=kh64ParkingState().find(v=>/taxi/i.test(v.id));return [t.position[0],t.position[2],t.heading||0]})()','Taxi','Driver']
+          ])await test(label+' seat and angles',async()=>{const a=await seat(needle,point,role);return [a.ok,a]});
           const shot=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/parity.png',Buffer.from(shot.data,'base64'));
           ws.close();
           JS
