@@ -85,8 +85,14 @@ jobs:
           done
           adb shell pidof in.khakata.game
           adb shell wm size
-          adb shell uiautomator dump /sdcard/khakata-qa.xml
-          adb pull /sdcard/khakata-qa.xml evidence/offline-ui.xml
+          snapshot_ui() {
+            local name="$1"
+            adb shell rm -f /sdcard/khakata-qa.xml
+            timeout 8 adb shell uiautomator dump /sdcard/khakata-qa.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/khakata-qa.xml "evidence/$name.xml" >/dev/null 2>&1 || true
+          }
+          snapshot_ui offline-ui
+          adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
           adb shell input keyevent KEYCODE_BACK
           sleep 3
           adb exec-out screencap -p > evidence/back-1.png
