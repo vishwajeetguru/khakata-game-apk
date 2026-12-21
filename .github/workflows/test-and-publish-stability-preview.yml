@@ -123,6 +123,7 @@ jobs:
           ! grep -Eq 'application-debuggable|uses-permission.*android.permission.INTERNET' ../evidence/badging.txt
           sha256sum "$apk" > "$apk.sha256"
       - name: Verify both APKs coexist and the Stability build launches offline
+        id: offline
         run: |
           set -euo pipefail
           for _ in {1..100}; do
@@ -154,7 +155,7 @@ jobs:
       - name: Test native thermal hold and recovery
         run: |
           set -euo pipefail
-          adb shell cmd thermalservice help | grep -q override-status
+          set -x
           adb shell cmd thermalservice override-status 3
           trap 'adb shell cmd thermalservice reset' EXIT
           sleep 4
@@ -165,6 +166,7 @@ jobs:
           adb shell uiautomator dump /sdcard/thermal.xml >/dev/null
           adb shell cat /sdcard/thermal.xml | grep -F "You can retry in Mobile Safe"
       - name: Verify playable Balanced, High, and Low in Android WebView
+        if: ${{ !cancelled() && steps.offline.outcome == 'success' }}
         run: |
           set -euo pipefail
           adb shell am force-stop in.khakata.game.stabilitypreview
