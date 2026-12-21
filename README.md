@@ -1,23 +1,22 @@
 # KHAKATA · Android
 
-**[Download KHAKATA APK for Android (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.1.0-v66-preview/KHAKATA-0.1.0-v66-preview.apk)** · V66 signed preview · Android 8.0+
+## Download the Full HD preview
 
-Standalone, sideloadable Android preview of the existing [KHAKATA browser game](https://github.com/vishwajeetguru/khakata-game), built from its V66 Movement Fixes release. Android and browser releases are independent: this repository owns APK packaging, while the browser repository owns the world and game logic.
+**[Download KHAKATA Full HD APK (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.2.0-full-hd-preview/KHAKATA-Full-HD-0.2.0-preview.apk)** · Android 8.0+ · No GitHub sign-in needed
 
-## Install the preview
+- Open the APK on Android and install **KHAKATA Full HD**. Keep the original **KHAKATA** installed: this preview is a separate app, so the original save stays in the original app and does not transfer to the preview.
+- In the preview, choose **Pause → Graphics & Camera → Full HD 1080p** for native 1920×1080 SDR rendering. Choose **High** if your phone struggles.
+- No additional asset download is required. [Full HD tests and screenshots](https://github.com/vishwajeetguru/khakata-game-apk/blob/android/control-polish/docs/android-full-hd.md) · [Release notes and checksum](https://github.com/vishwajeetguru/khakata-game-apk/releases/tag/v0.2.0-full-hd-preview)
 
-1. Tap the direct APK link above on your Android phone. A GitHub account is not required.
-2. Open the downloaded APK and follow Android's install prompt for your browser if needed. This is a preview build, not a Play Store release.
-3. Open **KHAKATA**. The app uses landscape and bundles the web runtime and public game assets. No browser or Internet connection is required for the shipped core game.
-4. If a rendering issue stops the game, use **Retry in Mobile Safe** if offered. Update Android System WebView/Chrome if the game reports unavailable WebGL2.
+## Original V66 Android preview
 
-Minimum Android 8.0; a functional hardware-accelerated WebGL2 implementation in Android System WebView is required in practice. Hardware/FPS/thermal validation on a real Android phone is required before production distribution. The APK uses a preview signing identity, not a Play release key. Do not uninstall casually: app-local saves are not synced with the browser.
+**[Download the original KHAKATA APK (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.1.0-v66-preview/KHAKATA-0.1.0-v66-preview.apk)** · Existing original-app saves stay here.
 
-## High graphics
+The Android previews bundle the existing [KHAKATA browser game](https://github.com/vishwajeetguru/khakata-game) at V66. The browser release is independent. You need Android System WebView with WebGL2 support. Open the downloaded APK in Android and follow its install prompt. This is a sideloadable preview, not a Play Store release. If the app reports a graphics issue, try its offered Mobile Safe recovery or update Android System WebView.
 
-Android starts with the upstream mobile boot budget and shows its existing graphics settings. When **High** passes the upstream frame-stability checks, the package raises the mobile warm render ceiling from 176,000 to 270,000 pixels (about 53% more permitted render pixels, not a measured FPS or GPU claim), and the pixel-ratio cap from 0.78 to 0.96. The existing slow-frame/thermal-sensitive resolution fallback and Mobile Safe mode remain intact. The device and screen geometry determine the actual framebuffer size.
+## Graphics and build notes
 
-This is still a hardware-accelerated **WebGL2/SDR** renderer. The V66 code intentionally does not allocate mobile HDR color buffers. HDR display output, a Vulkan renderer, and identical texture/render density across arbitrary phones are not part of this preview. Do not infer console-quality or native HDR from APK packaging. Desktop/browser graphics are unchanged.
+The Full HD preview adds the single-stick Android HUD, High world-material effects and a true 1920×1080 option. The [release workflow](https://github.com/vishwajeetguru/khakata-game-apk/blob/release/full-hd-preview/.github/workflows/publish-full-hd-preview.yml) packages it under a separate Android identity so it will not replace the original app. Mobile HDR output and physical-phone FPS/thermals are not certified. The build instructions below describe the **original** V66 package from this branch; use the linked release workflow to see how the Full HD preview is built.
 
 ## Build from the exact browser source
 
