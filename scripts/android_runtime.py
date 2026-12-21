@@ -60,9 +60,56 @@ def android_runtime_bytes(path, data):
         data = patch(b"[[.66,145000],[.78,176000],[.61,118000]][mode]",
                      b"[[.66,145000],[.96,270000],[.61,118000]][mode]", "High SDR ceiling")
         data = patch(b"window.KHMobile.install({getKeys:()=>keys,look:",
-                     b"window.KHMobile.install({getKeys:()=>keys,lookSurface:canvas,boat:()=>!!controlled&&rowing&&!flight,leaveBoat:()=>land(),passenger:()=>!!controlled?.vehicle?.passenger,lookSwipe:(dx,dy)=>kh57Look(dx*.004*v7Sensitivity,dy*.0036*v7Sensitivity),look:", "renderer touch surface")
-        return patch(b"blocked:()=>settings.open||mapOpen||!kh27Picker.hidden||window.kh28WheelOpen?.()||document.body.classList.contains('kh26TakingPhoto')",
+                     b"window.KHMobile.install({getKeys:()=>keys,lookSurface:canvas,boat:()=>!!controlled&&!controlled.vehicle&&controlled.name==='नाव • Ghat'&&!flight,leaveBoat:()=>land(),passenger:()=>!!controlled?.vehicle?.passenger,lookSwipe:(dx,dy)=>kh57Look(dx*.004*v7Sensitivity,dy*.0036*v7Sensitivity),look:", "renderer touch surface")
+        data = patch(b"blocked:()=>settings.open||mapOpen||!kh27Picker.hidden||window.kh28WheelOpen?.()||document.body.classList.contains('kh26TakingPhoto')",
                      b"blocked:()=>settings.open||mapOpen||!kh27Picker.hidden||window.kh28WheelOpen?.()||window.kh29LoadoutOpen?.()||v18PhotoOn||document.body.classList.contains('kh26TakingPhoto')", "modal-owned touch input")
+        data = patch(b"let kh49ResizeTimer=0,kh50WarmBudget=false,kh51BudgetRescue=false;",
+                     b"""let kh49ResizeTimer=0,kh50WarmBudget=false,kh51BudgetRescue=false;
+let khAndroidTier=0,khAndroidGood=0,khAndroidSlow=0,khAndroidPresented=0;
+const khAndroidTiers=[[.61,118000],[.86,200000],[1.12,330000]];
+window.kh24Graphics.androidTier=0;
+function khAndroidBudget(dt){
+ const g=window.kh24Graphics;
+ if(mode!==1||kh47Recovery||kh34Forced||kh51BudgetRescue){g.androidTier=0;return;}
+ khAndroidPresented++;
+ const old=khAndroidTier, promote=old===0?.072:.035, demote=old===2?.054:.102;
+ khAndroidGood=dt<promote?khAndroidGood+1:Math.max(0,khAndroidGood-2);
+ khAndroidSlow=dt>demote?khAndroidSlow+1:Math.max(0,khAndroidSlow-1);
+ // Try the clearer tier after safe startup. Then give the fallback hysteresis.
+ if(old===0&&(khAndroidPresented===14||khAndroidGood>=45))khAndroidTier=1;
+ else if(old===1&&khAndroidGood>=46)khAndroidTier=2;
+ else if(old>0&&khAndroidSlow>=(old===2?22:37))khAndroidTier=old-1;
+ if(old!==khAndroidTier){khAndroidGood=khAndroidSlow=0;resize();}
+ g.androidTier=khAndroidTier;
+}""", "frame-adaptive High quality tiers")
+        data = patch(b"(kh50WarmBudget?[[.66,145000],[.96,270000],[.61,118000]][mode]:[.61,118000])",
+                     b"(mode===1&&!kh34Forced?khAndroidTiers[khAndroidTier]:(kh50WarmBudget?[[.66,145000],[.96,270000],[.61,118000]][mode]:[.61,118000]))",
+                     "High tier drawing-buffer ceilings")
+        data = patch(b"scale=1;slow=fast=0;resize();",
+                     b"scale=1;slow=fast=0;khAndroidTier=khAndroidGood=khAndroidSlow=khAndroidPresented=0;window.kh24Graphics.androidTier=0;resize();",
+                     "reset render tier when changing quality")
+        data = patch(b" if(kh47Mobile&&!kh52IOS&&mode===1&&window.ready&&!kh47Recovery&&!kh51BudgetRescue){\n",
+                     b" if(kh47Mobile&&window.ready&&mode===1&&!flight){khAndroidBudget(dt);}\n else if(kh47Mobile&&!kh52IOS&&mode===1&&window.ready&&!kh47Recovery&&!kh51BudgetRescue){\n",
+                     "adaptive High frame budget")
+        data = patch(b"uniform float nearPlane,exposure,phase19,rain19,kh30Gain,kh30Focus,kh30Filter;uniform vec2 pix;",
+                     b"uniform float nearPlane,exposure,phase19,rain19,kh30Gain,kh30Focus,kh30Filter,khAndroidDetail;uniform vec2 pix;", "SDR detail uniform")
+        data = patch(b" vec3 c=texture2D(pic,p).rgb;\n float depth=",
+                     b""" vec3 c=texture2D(pic,p).rgb;
+ if(khAndroidDetail>.0&&kh30Focus<=.0){
+   vec2 q=vec2(1.)/pix;
+   vec3 avg=(texture2D(pic,p+q).rgb+texture2D(pic,p-q).rgb)*.5;
+   c=max(vec3(0.),c+clamp(c-avg,vec3(-.04),vec3(.04))*khAndroidDetail);
+ }
+ float depth=""", "limited High-only texture detail pass")
+        data = patch(b"kh30Focus:{value:0},kh30Filter:{value:0}},",
+                     b"kh30Focus:{value:0},kh30Filter:{value:0},khAndroidDetail:{value:0}},", "detail uniform initialization")
+        data = patch(b" post.uniforms.pic.value=target.texture;post.uniforms.depthMap.value=target.depthTexture;",
+                     b""" post.uniforms.pic.value=target.texture;post.uniforms.depthMap.value=target.depthTexture;
+ post.uniforms.khAndroidDetail.value=kh47Mobile&&mode===1&&khAndroidTier>0&&!flight&&!kh47Recovery&&!kh51BudgetRescue&&!v18PhotoOn ? .42 : 0;""",
+                     "High-only SDR detail without touching Photo Focus")
+        return patch(
+          b" let [hz,top,len]=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name]",
+          b" const toneSpec=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name];if(!toneSpec)return;const [hz,top,len]=toneSpec", "guard unsupported ambient animal cue")
     if path == "src/v48-mobile-layout.js":
         data = patch(b"""  move:['Move',11,79,1],look:['Look',91,82,1],run:['Run / boost',20,56,1],
   brake:['Jump / brake',73,81,1],fire:['Punch / use',91,49,1],aim:['Block / aim',81,49,1],
