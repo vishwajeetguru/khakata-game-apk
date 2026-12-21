@@ -19,15 +19,47 @@ jobs:
           set -euo pipefail
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
-          sdkmanager 'platform-tools' 'emulator' 'system-images;android-34;default;x86_64'
-          echo no | avdmanager create avd --force -n KhakataQA -k 'system-images;android-34;default;x86_64'
-          cat >> "$HOME/.android/avd/KhakataQA.avd/config.ini" <<'EOF'
-          hw.lcd.width=960
-          hw.lcd.height=540
+          sdk="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk/system-images/android-34/default" "$HOME/.android/avd/KhakataQA.avd"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          printf '%s\n' "$sdk/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$sdk/platform-tools:$PATH"
+          download() {
+            curl -fsSL --retry 3 "https://dl.google.com/android/repository/$1" -o "$2"
+            echo "$3  $2" | sha1sum -c
+          }
+          download platform-tools_r37.0.3-linux.zip "$RUNNER_TEMP/adb.zip" e1579b288a7ae4e9bc28dedec6a154d78b3c04ed &
+          a=$!
+          download emulator-linux_x64-16970787.zip "$RUNNER_TEMP/emulator.zip" 5f7314368fc6c05c937f6991bb4106214dc389e7 &
+          e=$!
+          download sys-img/android/x86_64-34_r04.zip "$RUNNER_TEMP/system.zip" 5f6a249f9bc3b1b4c459b13ce2eb646c9680bed1 &
+          s=$!
+          wait "$a"; wait "$e"; wait "$s"
+          unzip -oq "$RUNNER_TEMP/adb.zip" -d "$sdk"
+          unzip -oq "$RUNNER_TEMP/emulator.zip" -d "$sdk"
+          unzip -oq "$RUNNER_TEMP/system.zip" -d "$sdk/system-images/android-34/default"
+          cat > "$HOME/.android/avd/KhakataQA.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$HOME/.android/avd/KhakataQA.avd
+          target=android-34
+          EOF
+          cat > "$HOME/.android/avd/KhakataQA.avd/config.ini" <<'EOF'
+          AvdId=KhakataQA
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader
+          hw.lcd.width=540
+          hw.lcd.height=960
           hw.lcd.density=240
           hw.initialOrientation=landscape
+          hw.keyboard=yes
+          image.sysdir.1=system-images/android-34/default/x86_64/
+          tag.id=default
+          disk.dataPartition.size=2500M
           EOF
-          "$ANDROID_HOME/emulator/emulator" -avd KhakataQA -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2304 >evidence/emulator.log 2>&1 &
+          "$sdk/emulator/emulator" -avd KhakataQA -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 2304 >evidence/emulator.log 2>&1 &
           for _ in {1..100}; do
             if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == '1' ]]; then break; fi
             sleep 3
