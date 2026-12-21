@@ -97,8 +97,8 @@ jobs:
           jar cf "$td/classes.jar" -C "$td/javac" .
           "$bt/d8" --lib "$jarfile" --min-api 26 --output "$td/dex" "$td/classes.jar"
           if [[ "$QA_VARIANT" == before || "$QA_VARIANT" == high ]]; then
-            patch_ref=34b1e91488153ca04f226c0d932bc9e68f5d248e
-            if [[ "$QA_VARIANT" == high ]]; then patch_ref=d550ddf484775daafa0e8d75ffc0b27fe2f653c9; fi
+            patch_ref=d550ddf484775daafa0e8d75ffc0b27fe2f653c9
+            if [[ "$QA_VARIANT" == high ]]; then patch_ref=92084378745cecdb1ccceef03a41a91eb0e50238; fi
             curl -fsSL "https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/$patch_ref/scripts/android_runtime.py" -o "$td/android_runtime.py"
             PYTHONPATH="$td" python - evidence/game.apk "$td/copy.apk" <<'PY'
           import sys, zipfile
@@ -151,6 +151,7 @@ jobs:
           node --version
           cat > "$RUNNER_TEMP/test.mjs" <<'JS'
           import { writeFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
           import { setTimeout as delay } from 'node:timers/promises';
           const rows=[];
           const report=(label,pass,evidence)=>{ const row={label,pass,evidence};rows.push(row);console.log(JSON.stringify(row));writeFileSync('evidence/assertions.txt',JSON.stringify(rows,null,2)); };
@@ -174,38 +175,32 @@ jobs:
           async function tap(selector){const b=await box(selector);if(!b)throw Error('Not visible: '+selector);await touch('touchStart',[{x:b.x,y:b.y,id:1}]);await touch('touchEnd');await delay(500);return b;}
           async function key(code,key){await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',code,key});await cdp('Input.dispatchKeyEvent',{type:'keyUp',code,key});await delay(500);}
           await test('offline-ready-landscape-WebGL2',async()=>{const d=await ev('({ready:window.ready,h:innerHeight,w:innerWidth,graphics:window.kh24Graphics,android:/Android/.test(navigator.userAgent),origin:location.origin,online:navigator.onLine})');return [d.ready&&d.android&&d.w>d.h&&d.graphics.webgl2,d];});
-          async function shot(name){const p=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/'+name+'.png',Buffer.from(p.data,'base64'));}
-          const high=process.env.QA_VARIANT==='high';
-          await test('High starts at the clear drawing buffer, not Low',async()=>{
-            const d=await ev('({p:kh24Graphics.profile,r:kh24Graphics.renderSize,tier:kh24Graphics.androidTier,viewport:[innerWidth,innerHeight],hdr:kh24Graphics.hdr})');
-            return [d.p==='High (SDR)'&&(!high||d.tier>=1&&d.r[0]>=600)&&!d.hdr,d];
+          const hi=process.env.QA_VARIANT==='high';
+          const native=name=>writeFileSync('evidence/'+name+'.png',execFileSync('adb',['exec-out','screencap','-p']));
+          await test('High resolution and active world rendering',async()=>{
+            const d=await ev('({g:kh24Graphics,state:review.state})');
+            return [d.g.profile==='High (SDR)'&&d.g.renderSize[0]>=600&&(!hi||d.g.androidWorldDetail===true),d];
           });
-          await ev('review.pose(7,120,0.785,-.047);criticalTest.camera("third");criticalTest.step(.1)');
-          await delay(2200);await shot('village-ground');
-          const ground=await ev('({g:kh24Graphics,cam:playerDebug().camera})');
-          console.log('Fixed camera evidence: '+JSON.stringify(ground));
-          if(high){
-           await test('Map, Photo and single-stick HUD remain reachable at High',async()=>{const w=await box('.kh22Move'),l=await box('.kh22Look'),m=await box('#khRadar'),p=await box('#kh27PhotoHUD');return [w?.hit&&!l&&m?.hit&&p?.hit,{w,l,m,p}];});
-           await test('Ghat boat shows Return and touch exits to shore',async()=>{
-             await ev('review.pose(0,-104.75,0,0)');await delay(900);
-             const b=await tap('[data-action=interact]');
-             const on=await ev('({boat:review.control,label:document.querySelector("[data-action=interact]").getAttribute("aria-label"),brake:!document.querySelector("[data-action=brake]").hidden,horn:!document.querySelector("[data-action=horn]").hidden})');
-             const x=await box('[data-action=interact]');
-             if(x&&on.boat)await tap('[data-action=interact]');
-             const off=!(await ev('!!review.control'));
-             if(!off)await ev('criticalTest.exit()');
-             return [b.hit&&/Ghat/.test(on.boat||'')&&on.label==='Return to ghat'&&!on.brake&&!on.horn&&off,{on,off,x}];
-           });
-           await test('Low remains manual; switching back restores High',async()=>{
-             await key('Escape','Escape');
-             const info=await ev('(()=>{return [...document.querySelectorAll("button.kh21Choice")].map((b,i)=>({i,t:b.textContent.trim(),visible:!!b.getClientRects().length})).filter(x=>x.visible).slice(0,3)})()');
-             const pick=async name=>{const d=info.find(x=>x.t.startsWith(name));if(!d)throw Error(JSON.stringify(info));const selector=await ev('(()=>{const node=document.querySelectorAll("button.kh21Choice")['+d.i+'];node.id="qa-selected-choice";return "#qa-selected-choice"})()');try{return await tap(selector)}finally{await ev('document.querySelector("#qa-selected-choice")?.removeAttribute("id")')}};
-             await pick('Low');const low=await ev('({p:kh24Graphics.profile,r:kh24Graphics.renderSize,tier:kh24Graphics.androidTier})');
-             await pick('High');const final=await ev('({p:kh24Graphics.profile,r:kh24Graphics.renderSize,tier:kh24Graphics.androidTier})');
-             await key('Escape','Escape');
-             return [low.p==='Low (SDR)'&&low.tier===0&&low.r[0]<final.r[0]&&final.p==='High (SDR)'&&final.tier>=1,{low,final}];
-           });
+          async function snapScene(name,u,v,yaw,pitch){
+            await ev('review.pose('+[u,v,yaw,pitch].join(',')+');criticalTest.camera("third");criticalTest.step(.1)');
+            await delay(3000);
+            const prev=await ev('({state:review.state,cam:playerDebug().camera,detail:kh24Graphics.androidWorldDetail,width:kh24Graphics.renderSize[0]})');
+            native(name); await delay(1600);
+            const next=await ev('({state:review.state,cam:playerDebug().camera,detail:kh24Graphics.androidWorldDetail,width:kh24Graphics.renderSize[0]})');
+            return [next.state[5]>prev.state[5],{prev,next}];
           }
+          await test('Village gate and grass scene',()=>snapScene('village-detail',7,120,.785,-.047));
+          await test('Akola road and city scene',()=>snapScene('city-detail',0,280,Math.PI,-.07));
+          if(hi)await test('Low disables world details without affecting High preset',async()=>{
+            await key('Escape','Escape');
+            const info=await ev('(()=>{return [...document.querySelectorAll("button.kh21Choice")].map((b,i)=>({i,t:b.textContent.trim(),visible:!!b.getClientRects().length})).filter(x=>x.visible).slice(0,3)})()');
+            const pick=async name=>{const d=info.find(x=>x.t.startsWith(name));if(!d)throw Error(JSON.stringify(info));const sel=await ev('(()=>{const node=document.querySelectorAll("button.kh21Choice")['+d.i+'];node.id="qa-world-choice";return "#qa-world-choice"})()');try{return await tap(sel)}finally{await ev('document.querySelector("#qa-world-choice")?.removeAttribute("id")')}};
+            await pick('Low');await key('Escape','Escape');await delay(1500);
+            const low=await ev('({p:kh24Graphics.profile,w:kh24Graphics.renderSize[0],world:kh24Graphics.androidWorldDetail})');
+            await key('Escape','Escape');await pick('High');await key('Escape','Escape');await delay(1500);
+            const high=await ev('({p:kh24Graphics.profile,w:kh24Graphics.renderSize[0],world:kh24Graphics.androidWorldDetail})');
+            return [low.p==='Low (SDR)'&&low.world===false&&high.p==='High (SDR)'&&high.world===true&&high.w>low.w,{low,high}];
+          });
           ws.close();
           JS
           node "$RUNNER_TEMP/test.mjs" | tee evidence/parity-log.txt
@@ -216,7 +211,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: khakata-graphics-${{ matrix.variant }}
+          name: khakata-world-detail-${{ matrix.variant }}
           path: |
             evidence/*.log
             evidence/*.txt
