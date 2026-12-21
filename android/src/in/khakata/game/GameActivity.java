@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -38,6 +39,10 @@ public final class GameActivity extends Activity {
     private FrameLayout root;
     private WebView web;
     private boolean gameActive;
+    private PowerManager power;
+    private Object thermalListener;
+    private boolean recoveringFromHeat;
+    private static final String PREFS = "android-stability";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -46,7 +51,7 @@ public final class GameActivity extends Activity {
         setContentView(root);
         immersive();
         if (WebView.getCurrentWebViewPackage()==null) showRecovery("Update Android System WebView or Chrome, then retry.");
-        else launch(false);
+        else launch(getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("nextSafe",false));
     }
 
     private void immersive() {
@@ -64,6 +69,17 @@ public final class GameActivity extends Activity {
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)immersive();}
 
     private void launch(boolean safe) {
+        if(Build.VERSION.SDK_INT>=29){
+            power=getSystemService(PowerManager.class);
+            if(power!=null&&power.getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_SEVERE){
+                pauseForHeat();
+                return;
+            }
+            if(power!=null&&thermalListener==null){
+                thermalListener=ThermalApi.register(this,power);
+            }
+        }
+        recoveringFromHeat=false;
         destroyView();
         root.removeAllViews();
         WebView w=new WebView(this);
@@ -90,7 +106,10 @@ public final class GameActivity extends Activity {
                 if(req.isForMainFrame()&&v==web)showRecovery("The game could not start. Try Mobile Safe.");
             }
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
-                if(v==web)showRecovery("The Android graphics process stopped. Restart in Mobile Safe.");
+                if(v==web){
+                    requireSafeOnNextLaunch();
+                    showRecovery("The Android graphics process stopped. Restart in Mobile Safe.");
+                }
                 return true;
             }
         });
@@ -107,15 +126,42 @@ public final class GameActivity extends Activity {
             old.destroy();
         }
     }
+    @android.annotation.TargetApi(29)
+    private static final class ThermalApi {
+        static Object register(GameActivity activity,PowerManager power){
+            PowerManager.OnThermalStatusChangedListener listener=status->{
+                if(activity.isFinishing()||activity.isDestroyed())return;
+                if(status>=PowerManager.THERMAL_STATUS_SEVERE&&activity.web!=null)activity.pauseForHeat();
+                else if(status<PowerManager.THERMAL_STATUS_SEVERE&&activity.recoveringFromHeat){
+                    activity.recoveringFromHeat=false;
+                    activity.showRecovery("The phone has cooled. You can retry in Mobile Safe.");
+                }
+            };
+            power.addThermalStatusListener(activity.getMainExecutor(),listener);
+            return listener;
+        }
+        static void remove(PowerManager power,Object listener){
+            power.removeThermalStatusListener((PowerManager.OnThermalStatusChangedListener)listener);
+        }
+    }
+
+    private void requireSafeOnNextLaunch(){
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("nextSafe",true).apply();
+    }
+    private void pauseForHeat(){
+        recoveringFromHeat=true;
+        requireSafeOnNextLaunch();
+        showRecovery("The phone reports high temperature. Let it cool before reopening the game.");
+    }
     private void showRecovery(String reason){
         destroyView();root.removeAllViews();
         LinearLayout box=new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);box.setGravity(android.view.Gravity.CENTER);
         TextView label=new TextView(this);label.setText("KHAKATA\n\n"+reason);
         label.setTextColor(Color.WHITE);label.setTextSize(18);label.setGravity(android.view.Gravity.CENTER);
-        box.addView(label);Button button=new Button(this);button.setText("Retry in Mobile Safe");box.addView(button);
+        box.addView(label);Button button=new Button(this);button.setText(recoveringFromHeat?"Exit game":"Retry in Mobile Safe");box.addView(button);
         button.setOnClickListener(new View.OnClickListener(){
-            @Override public void onClick(View v){if(WebView.getCurrentWebViewPackage()!=null)launch(true);}
+            @Override public void onClick(View v){if(recoveringFromHeat)finish();else if(WebView.getCurrentWebViewPackage()!=null)launch(true);}
         });
         root.addView(box,new FrameLayout.LayoutParams(-1,-1));
     }
@@ -133,7 +179,10 @@ public final class GameActivity extends Activity {
         }).show();}
     @Override protected void onPause(){if(web!=null){web.onPause();web.pauseTimers();}super.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null){web.resumeTimers();web.onResume();}immersive();}
-    @Override protected void onDestroy(){destroyView();super.onDestroy();}
+    @Override protected void onDestroy(){
+        if(Build.VERSION.SDK_INT>=29&&power!=null&&thermalListener!=null)ThermalApi.remove(power,thermalListener);
+        destroyView();super.onDestroy();
+    }
 
     static String assetPath(Uri u){
         if(!"https".equals(u.getScheme())||!HOST.equals(u.getEncodedAuthority()))return null;
