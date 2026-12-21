@@ -79,49 +79,35 @@ jobs:
           adb shell settings get global airplane_mode_on
           adb logcat -c
           adb shell am start -W -n in.khakata.game/.GameActivity
-          for t in 15 30 45 60; do
-            sleep 15
-            adb exec-out screencap -p > "evidence/offline-$t.png"
-          done
-          adb shell pidof in.khakata.game
-          adb shell wm size
-          snapshot_ui() {
-            local name="$1"
-            adb shell rm -f /sdcard/khakata-qa.xml
-            timeout 8 adb shell uiautomator dump /sdcard/khakata-qa.xml >/dev/null 2>&1 || true
-            adb pull /sdcard/khakata-qa.xml "evidence/$name.xml" >/dev/null 2>&1 || true
-          }
-          snapshot_ui offline-ui
-          adb exec-out screencap -p > evidence/walk-before.png
-          adb shell input swipe 113 422 113 357 3300
-          sleep 2
-          adb exec-out screencap -p > evidence/walk-after.png
-          adb shell input swipe 864 437 928 437 2200
-          sleep 2
-          adb exec-out screencap -p > evidence/camera-after.png
-          adb shell input tap 785 103
-          sleep 5
-          adb exec-out screencap -p > evidence/map-open.png
-          snapshot_ui map-ui
-          adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
-          adb shell input keyevent KEYCODE_BACK
+          sleep 65
+          shot() { adb exec-out screencap -p > "evidence/$1.png"; }
+          tap() { adb shell input touchscreen tap "$1" "$2"; sleep 3; }
+          back() { adb shell input keyevent KEYCODE_BACK; sleep 3; }
+          shot start
+          tap 785 103
+          shot minimap-tap
+          adb shell input keyevent KEYCODE_M
           sleep 3
-          adb exec-out screencap -p > evidence/back-1.png
-          adb shell input keyevent KEYCODE_BACK
-          sleep 3
-          adb exec-out screencap -p > evidence/back-2.png
-          adb shell input keyevent KEYCODE_BACK
-          sleep 3
-          adb exec-out screencap -p > evidence/back-3.png
-          adb shell input keyevent KEYCODE_HOME
-          sleep 3
+          shot map-key
+          back
+          shot map-back
+          back
+          shot pause-before-map
+          tap 70 223
+          shot pause-map-tap
+          back
+          shot pause-map-back
+          back
+          shot gfx-before
+          tap 870 217
+          shot gfx-low-tap
+          back
+          adb shell am force-stop in.khakata.game
           adb shell am start -W -n in.khakata.game/.GameActivity
-          sleep 5
-          adb exec-out screencap -p > evidence/resume.png
-          adb shell input tap 659 51
-          sleep 3
-          adb exec-out screencap -p > evidence/settings.png
-          snapshot_ui settings-ui
+          sleep 65
+          shot cold-reopen
+          back
+          shot gfx-after-reopen
           adb shell pidof in.khakata.game
           adb logcat -b crash -d > evidence/crash.txt
       - name: Record Android log
