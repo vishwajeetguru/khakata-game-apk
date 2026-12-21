@@ -290,6 +290,11 @@ function khAndroidBudget(dt){
             b" atmosphere.khAndroidSurface.value=worldQuality?1:0;",
             b" atmosphere.khAndroidSurface.value=worldQuality?1:0;\n atmosphere.khAndroidNativeDetail.value=khAndroidFhdActive()?1:0;",
             "enable fine terrain detail only in actual Full HD")
+        data = patch(b"kh50RefreshGraphics();window.kh20InstallMenu?.(settings,{cue:villageSounds.menuCue,renderSize:()=>[frame.width,frame.height]});",
+          b"""kh50RefreshGraphics();window.kh20InstallMenu?.(settings,{cue:villageSounds.menuCue,renderSize:()=>[frame.width,frame.height]});
+const khAndroidUpdateLink=document.createElement('a');khAndroidUpdateLink.href='/android-update';
+khAndroidUpdateLink.textContent='Check for updates';khAndroidUpdateLink.style.cssText='display:inline-block;margin:12px 4px;color:#ffe3a8;text-underline-offset:3px;padding:8px';
+settings.querySelector('[data-panel="visual"]')?.append(khAndroidUpdateLink);""", "native manual update entry")
         return patch(
           b" let [hz,top,len]=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name]",
           b" const toneSpec=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name];if(!toneSpec)return;const [hz,top,len]=toneSpec", "guard unsupported ambient animal cue")
