@@ -1,14 +1,19 @@
 # KHAKATA · Android
 
-## Download the Full HD preview
+## Download for Android: Full HD preview
 
 **[Download KHAKATA Full HD APK (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.2.0-full-hd-preview/KHAKATA-Full-HD-0.2.0-preview.apk)** · Android 8.0+ · No GitHub sign-in needed
 
-- Open the APK on Android and install **KHAKATA Full HD**. Keep the original **KHAKATA** installed: this preview is a separate app, so the original save stays in the original app and does not transfer to the preview.
+- **Already have KHAKATA Full HD?** You don't need to download or reinstall this APK. It's the same preview.
+- **Installing Full HD for the first time?** Open the downloaded APK on your Android phone and tap **Install**. Keep the original **KHAKATA** installed: Full HD is a separate preview, and your original save does not transfer.
 - In the preview, choose **Pause → Graphics & Camera → Full HD 1080p** for native 1920×1080 SDR rendering. Choose **High** if your phone struggles.
 - No additional asset download is required. [Full HD tests and screenshots](https://github.com/vishwajeetguru/khakata-game-apk/blob/android/control-polish/docs/android-full-hd.md) · [Release notes and checksum](https://github.com/vishwajeetguru/khakata-game-apk/releases/tag/v0.2.0-full-hd-preview)
 
-## Original V66 Android preview
+## In-app updates: not released yet
+
+The APK above does **not** include in-app updates. When the signed update-enabled APK is published, its direct download will replace the top link on this page. You'll install that new app once, then use **Update** inside the game for future releases. Preview saves do not transfer to the new app; keep your preview installed if you want to keep playing that save.
+
+## Original V66 Android preview (older build)
 
 **[Download the original KHAKATA APK (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.1.0-v66-preview/KHAKATA-0.1.0-v66-preview.apk)** · Existing original-app saves stay here.
 
