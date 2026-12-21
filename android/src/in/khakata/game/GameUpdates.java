@@ -43,7 +43,7 @@ final class GameUpdates {
     private final SharedPreferences prefs;
     private boolean foreground, disposed, busy, firstResume = true;
     private long shown;
-    private Update deferred, waitingPermission;
+    private Update deferred, waitingPermission, installing;
     private Intent pendingConfirmation;
     private AlertDialog dialog;
 
@@ -102,7 +102,8 @@ final class GameUpdates {
                         @Override public void run() {
                             if (disposed) return;
                             busy = false;
-                            prefs.edit().putLong("last_check", System.currentTimeMillis()).apply();
+                            // A fetched mandatory update must not be bypassed on immediate relaunch.
+                            prefs.edit().putLong("last_check", result==null?System.currentTimeMillis():0).apply();
                             if (result == null) { if (manual) note("You're up to date."); return; }
                             if (manual || result.required || shown != result.version) prompt(result);
                         }
@@ -159,6 +160,7 @@ final class GameUpdates {
     private void install(final Update update) {
         if (busy || disposed) return;
         busy = true;
+        installing = update;
         final ProgressBar progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
         dialog = new AlertDialog.Builder(activity).setTitle("Downloading KHAKATA update")
@@ -323,7 +325,7 @@ final class GameUpdates {
     }
     private void finishAttempt(String message,Update retry) {
         if(disposed)return;
-        busy=false;if(dialog!=null)dialog.dismiss();
+        busy=false;installing=null;if(dialog!=null)dialog.dismiss();
         note(message);
         if(retry!=null&&retry.required){
             if(foreground)prompt(retry);else deferred=retry;
@@ -331,7 +333,7 @@ final class GameUpdates {
     }
     private void openConfirmation(Intent confirmation) {
         try{activity.startActivity(confirmation);}
-        catch(ActivityNotFoundException error){finishAttempt("Android could not open the install confirmation.",null);}
+        catch(ActivityNotFoundException error){finishAttempt("Android could not open the install confirmation.",installing);}
     }
     static void installerResult(Intent message) {
         GameUpdates instance=active.get();
@@ -340,9 +342,10 @@ final class GameUpdates {
         if(status==PackageInstaller.STATUS_PENDING_USER_ACTION){
             Intent confirmation=message.getParcelableExtra(Intent.EXTRA_INTENT);
             if(instance.dialog!=null)instance.dialog.dismiss();
-            if(confirmation==null){instance.finishAttempt("Install confirmation unavailable.",null);return;}
+            if(confirmation==null){instance.finishAttempt("Install confirmation unavailable.",instance.installing);return;}
             if(instance.foreground)instance.openConfirmation(confirmation);
             else instance.pendingConfirmation=confirmation;
-        }else instance.finishAttempt(status==PackageInstaller.STATUS_SUCCESS?"KHAKATA updated.":"Update not installed.",null);
+        }else instance.finishAttempt(status==PackageInstaller.STATUS_SUCCESS?"KHAKATA updated.":"Update not installed.",
+            status==PackageInstaller.STATUS_SUCCESS?null:instance.installing);
     }
 }
