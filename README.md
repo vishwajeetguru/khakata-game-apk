@@ -1,6 +1,14 @@
 # KHAKATA · Android
 
-## Download for Android: Full HD preview
+## Download for Android: Stability preview
+
+**[Download KHAKATA Stability APK](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.3.0-stability-preview/KHAKATA-Stability-0.3.0-preview.apk)** · Android 8.0+ · No GitHub sign-in needed
+
+- New compatibility test build. Start in **Balanced**. It targets up to 30 FPS, uses a smaller render buffer, and does not offer fixed 1080p. **High** is optional for the current session.
+- This installs as **KHAKATA Stability**, beside existing previews. Do not uninstall older apps or clear their data if you want to keep their saves; saves do not transfer.
+- Android emulator tested; not verified on a physical OPPO Reno 2Z. If the phone has already hung or shut down with the Full HD preview, do not retry that older Full HD build. Stop testing if the phone heats up or hangs. [Stability release notes and checksum](https://github.com/vishwajeetguru/khakata-game-apk/releases/tag/v0.3.0-stability-preview)
+
+## Older Full HD preview
 
 **[Download KHAKATA Full HD APK (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.2.0-full-hd-preview/KHAKATA-Full-HD-0.2.0-preview.apk)** · Android 8.0+ · No GitHub sign-in needed
 
@@ -11,7 +19,7 @@
 
 ## In-app updates: not released yet
 
-The APK above does **not** include in-app updates. When the signed update-enabled APK is published, its direct download will replace the top link on this page. You'll install that new app once, then use **Update** inside the game for future releases. Preview saves do not transfer to the new app; keep your preview installed if you want to keep playing that save.
+The preview APKs do **not** include in-app updates. When the signed update-enabled APK is published, its direct download will replace the top link on this page. You'll install that new app once, then use **Update** inside the game for future releases. Preview saves do not transfer to the new app; keep your preview installed if you want to keep playing that save.
 
 ## Original V66 Android preview (older build)
 
