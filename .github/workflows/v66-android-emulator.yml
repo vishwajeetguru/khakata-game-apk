@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [controls]
+        variant: [before, high]
     env:
       QA_VARIANT: ${{ matrix.variant }}
     steps:
@@ -96,8 +96,10 @@ jobs:
           javac -source 8 -target 8 -bootclasspath "$jarfile" -d "$td/javac" "$td/source/"*.java
           jar cf "$td/classes.jar" -C "$td/javac" .
           "$bt/d8" --lib "$jarfile" --min-api 26 --output "$td/dex" "$td/classes.jar"
-          if [[ "$QA_VARIANT" == controls ]]; then
-            curl -fsSL 'https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/ea88f2bc86170071f82e8127e9e481604ea91847/scripts/android_runtime.py' -o "$td/android_runtime.py"
+          if [[ "$QA_VARIANT" == before || "$QA_VARIANT" == high ]]; then
+            patch_ref=34b1e91488153ca04f226c0d932bc9e68f5d248e
+            if [[ "$QA_VARIANT" == high ]]; then patch_ref=d550ddf484775daafa0e8d75ffc0b27fe2f653c9; fi
+            curl -fsSL "https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/$patch_ref/scripts/android_runtime.py" -o "$td/android_runtime.py"
             PYTHONPATH="$td" python - evidence/game.apk "$td/copy.apk" <<'PY'
           import sys, zipfile
           from android_runtime import android_runtime_bytes
@@ -127,7 +129,7 @@ jobs:
           with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2]) as b:
               files=[n for n in a.namelist() if n.startswith('assets/web/')]
               assert len(files)==232 and all(a.getinfo(n).compress_type==b.getinfo(n).compress_type for n in files)
-              allow={'assets/web/'+n for n in ['index.html','src/game.js','src/mobile.js','src/v48-mobile-layout.js']} if os.environ['QA_VARIANT']=='controls' else set()
+              allow={'assets/web/'+n for n in ['index.html','src/game.js','src/mobile.js','src/v48-mobile-layout.js']} if os.environ['QA_VARIANT'] in ('before','high') else set()
               actual={n for n in files if a.read(n)!=b.read(n)}
               assert actual==allow,actual
               print(f'{len(files)} game files; {len(actual)} changed')
@@ -172,136 +174,49 @@ jobs:
           async function tap(selector){const b=await box(selector);if(!b)throw Error('Not visible: '+selector);await touch('touchStart',[{x:b.x,y:b.y,id:1}]);await touch('touchEnd');await delay(500);return b;}
           async function key(code,key){await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',code,key});await cdp('Input.dispatchKeyEvent',{type:'keyUp',code,key});await delay(500);}
           await test('offline-ready-landscape-WebGL2',async()=>{const d=await ev('({ready:window.ready,h:innerHeight,w:innerWidth,graphics:window.kh24Graphics,android:/Android/.test(navigator.userAgent),origin:location.origin,online:navigator.onLine})');return [d.ready&&d.android&&d.w>d.h&&d.graphics.webgl2,d];});
-          const hud=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/new-hud.png',Buffer.from(hud.data,'base64'));
-          await test('One Move stick, no Look stick, map far right and photo separate',async()=>{
-            const a=await box('.kh22Move'), b=await box('.kh22Look'),m=await box('#khRadar'),p=await box('#kh27PhotoHUD'),f=await box('#kh44FaceView'),g=await box('[data-extra=wheel]');
-            return [a?.hit&&!b&&m?.hit&&m.x>p?.x&&m.x-p.x>(m.w+p.w)*.5&&p.hit&&f?.hit&&g?.hit,{a,b,m,p,f,g}];
+          async function shot(name){const p=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/'+name+'.png',Buffer.from(p.data,'base64'));}
+          const high=process.env.QA_VARIANT==='high';
+          await test('High starts at the clear drawing buffer, not Low',async()=>{
+            const d=await ev('({p:kh24Graphics.profile,r:kh24Graphics.renderSize,tier:kh24Graphics.androidTier,viewport:[innerWidth,innerHeight],hdr:kh24Graphics.hdr})');
+            return [d.p==='High (SDR)'&&(!high||d.tier>=1&&d.r[0]>=600)&&!d.hdr,d];
           });
-          await test('Two thumbs: left stick moves and right field swipe turns camera',async()=>{
-            const s=await box('.kh22Move'),a=await ev('({p:playerDebug().position,c:playerDebug().camera})');await touch('touchStart',[{x:s.x,y:s.y,id:1},{x:innerWidthForTest(),y:184,id:2}]);
-            await touch('touchMove',[{x:s.x-s.w*.32,y:s.y,id:1},{x:innerWidthForTest()+66,y:189,id:2}]);await delay(1650);
-            const held=await ev('({...KHMobile.axes})');await touch('touchEnd');await delay(450);
-            const end=await ev('({p:playerDebug().position,c:playerDebug().camera,axes:{...KHMobile.axes},lookNode:!!document.querySelector(".kh22Look")})');
-            const dist=(x,y)=>Math.hypot(...x.map((v,i)=>v-y[i]));
-            return [held.active&&!end.axes.active&&!end.lookNode&&dist(a.p,end.p)>.2&&dist(a.c,end.c)>.2,{a,held,end}];
-          });
-          await test('Pinch-free camera release and minimap after swiping',async()=>{
-            await touch('touchStart',[{x:384,y:184,id:4}]);await touch('touchMove',[{x:444,y:169,id:4}]);await touch('touchCancel');await delay(450);
-            const m=await tap('#khRadar');const open=await ev('document.body.classList.contains("mapOn")');if(open)await key('Escape','Escape');return [m.hit&&open,{m,open}];
-          });
-          await test('Pause, actions, Face, Block, Punch and Jump have separate touch targets',async()=>{
-            const a={};for(const s of ['#khGear','[data-extra=wheel]','#kh44FaceView','[data-extra=aim]','[data-extra=fire]','[data-action=brake]'])a[s]=await box(s);
-            const labels=await ev('["aim","fire"].map(k=>{const e=document.querySelector("[data-extra="+k+"]");return [e.getAttribute("aria-label"),getComputedStyle(e.querySelector("span")).display,!!e.querySelector("[data-glyph=boxing]")]})');
-            return [Object.values(a).every(x=>x?.hit&&x.w>=44&&x.h>=44)&&labels.every(l=>l[1]==='none'&&l[2]),{a,labels}];
-          });
-          function innerWidthForTest(){return 388;}
-          const tab=async sel=>ev('document.querySelector('+JSON.stringify('#v7Tabs '+sel)+').click()');
-          const openPause=async()=>{if(!(await ev('document.querySelector("#khSettings").open')))await key('Escape','Escape');};
-          const closePause=async()=>{if(await ev('document.querySelector("#khSettings").open'))await key('Escape','Escape');};
-          await test('Pause Map tap and Back-equivalent close',async()=>{
-            await openPause();const hit=await tap('.kh21Map');const shown=await ev('document.body.classList.contains("mapOn")');
-            await key('Escape','Escape');const closed=!(await ev('document.body.classList.contains("mapOn")'));
-            return [hit.hit&&shown&&closed,{hit,shown,closed}];
-          });
-          await test('Resume contrast and actual touch',async()=>{
-            await openPause();const bg=await ev('getComputedStyle(document.querySelector("#khClose")).backgroundColor');
-            const hit=await tap('#khClose');const closed=!(await ev('document.querySelector("#khSettings").open'));return [hit.hit&&closed&&bg==="rgb(243, 206, 132)",{hit,closed,bg}];
-          });
-          await test('On-foot control editor: Face View, preview modes and saved size',async()=>{
-            await openPause();await tab('[data-tab=controls]');await tap('#kh48Customize');
-            const d=await ev('(()=>{const sel=document.querySelector("#kh48Control"),p=document.querySelector("#kh48Mode");const face=[...sel.options].some(n=>n.value==="faceView"&&!n.hidden);const modes=[...p.options].map(e=>e.textContent);const n=document.querySelector("#kh48Size");n.value=110;n.dispatchEvent(new Event("input",{bubbles:true}));return {face,modes}})()');
-            const editShot=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/hud-editor.png',Buffer.from(editShot.data,'base64'));
-            await tap('#kh48Layout [data-do=save]');
-            const saved=await ev('({size:JSON.parse(localStorage.getItem("kh49AndroidLayout-1")||"{}").move?.scale,closed:document.querySelector("#kh48Layout").hidden})');
-            await closePause();return [d.face&&d.modes.length===3&&saved.closed&&saved.size===110,{d,saved}];
-          });
-          await test('Bike context: Boost, Brake, Horn and stopped exit',async()=>{
-            const rides=await ev('criticalTest.rides');const idx=rides.findIndex(n=>/bike|motor|scoot/i.test(n));await ev('criticalTest.mount('+Math.max(0,idx)+')');await delay(2800);
-            const labels=await ev('({mount:review.ride[0],run:document.querySelector("[data-action=run]").getAttribute("aria-label"),brake:document.querySelector("[data-action=brake]").getAttribute("aria-label"),horn:!document.querySelector("[data-action=horn]").hidden,interaction:document.querySelector("[data-action=interact]").getAttribute("aria-label")})');
-            if(labels.mount){const bikeShot=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/hud-motorcycle.png',Buffer.from(bikeShot.data,'base64'));}
-            let exit=null;if(labels.mount){try{exit=await tap('[data-action=interact]');await delay(2700);}catch{}}
-            const out=!(await ev('!!review.ride[0]'));if(!out)await ev('criticalTest.exit()');
-            return [!!labels.mount&&labels.run==="Boost"&&labels.brake==="Brake"&&labels.horn&&exit?.hit&&out,{labels,exit,out,rig:rides[Math.max(0,idx)]}];
-          });
-          await test('Camera switching plus Face View',async()=>{
-            const face=await tap('#kh44FaceView');const enabled=await ev('kh44FrontView()');
-            if(enabled)await tap('#kh44FaceView');await ev('criticalTest.camera("first")');const first=await ev('playerDebug().thirdPerson');
-            await ev('criticalTest.camera("third")');const third=await ev('playerDebug().thirdPerson');
-            return [face.hit&&enabled&&!first&&third,{face,enabled,first,third}];
-          });
-          await test('Eagle call or dismiss by touch',async()=>{
-            const a=await ev('kh54EagleControlState()');const b=await tap('#kh54EagleCall');const c=await ev('kh54EagleControlState()');return [b.hit&&a.called!==c.called,{a,b,c}];
-          });
-          await test('DSLR opens and exits',async()=>{
-            const photo=await tap('#kh27PhotoHUD');const open=await ev('!!kh30PhotoState().active');
-            if(open)await key('Escape','Escape');const closed=!(await ev('!!kh30PhotoState().active'));
-            return [photo.hit&&open&&closed,{open,closed}];
-          });
-          await test('World: weather tab, city geometry, traffic lights, train, NPCs, vehicles',async()=>{
-            const city=await ev('(()=>{const s=v13Test.state(),n=v14Test.state(),v=v11Test.state();return {cityBuildings:s.cityBuildings,roads:s.roads,traffic:s.traffic.slice(0,30).map(t=>t.kind),train:s.train,npcs:n.npcs,signals:v14Test.signal(),horse:v.horse.skinned,shops:v.shops.length,rain:v7Test.state().rain}})()');
-            return [city.cityBuildings>0&&city.roads>0&&city.traffic.length>0&&!!city.train&&city.npcs>0&&city.horse>0&&city.shops>0&&typeof city.rain==="boolean",city];
-          });
-          await test('Vehicle angle sweep: authored parked rides',async()=>{
-            const names=await ev('criticalTest.rides');const results=[];
-            for(let i=0;i<names.length;i++){
-              try{
-                const value=await ev('(()=>{criticalTest.exit();criticalTest.mount('+i+');const f=m=>{criticalTest.camera(m);criticalTest.step(.1);return vehicleViewDebug()};const first=f("first"),third=f("third");criticalTest.exit();return {first,third}})()');
-                const shape=v=>({camera:v?.camera,mode:v?.mode,mounted:v?.mounted,controlled:v?.controlled});
-                results.push({name:names[i],first:shape(value.first),third:shape(value.third)});
-              }catch(e){results.push({name:names[i],error:String(e)});}
-            }
-            const changed=results.filter(r=>Array.isArray(r.first?.camera)&&Array.isArray(r.third?.camera)&&(r.first.mounted||r.first.controlled)&&Math.hypot(...r.first.camera.map((v,i)=>v-r.third.camera[i]))>.15);
-            return [changed.length===results.length&&changed.length>0,{total:results.length,verified:changed.length,results}];
-          });
-          await test('Vehicle angle fixtures: auto, bus, horse, city vehicles',async()=>{
-            const d=await ev('(()=>{const out=[];const cam=()=>{const f=m=>{criticalTest.camera(m);criticalTest.step(.1);const v=vehicleViewDebug();return {mode:v.mode,camera:v.camera,mounted:v.mounted,controlled:v.controlled}};return {first:f("first"),third:f("third")}};const go=(name,start)=>{try{criticalTest.exit();const result=start();out.push({name,result,angles:cam()});criticalTest.exit()}catch(e){out.push({name,error:String(e)})}};go("village auto driver",()=>v7Test.auto(0,false));go("village auto passenger",()=>v7Test.auto(1,true));go("horse",()=>v11Test.horseRide());const items=v15Test.state().vehicles;const kinds=new Set();for(let i=0;i<items.length;i++){const item=items[i];const kind=item.id||item.kind||"city vehicle";if(kinds.has(kind))continue;kinds.add(kind);if(kinds.size>12)break;go(kind,()=>v15Test.drive(i,false))}return out})()');
-            const ok=d.filter(r=>{const a=r.angles?.first,b=r.angles?.third;return (a?.mounted||a?.controlled)&&Array.isArray(a.camera)&&Array.isArray(b?.camera)&&Math.hypot(...a.camera.map((v,i)=>v-b.camera[i]))>.15;});
-            return [ok.length===d.length&&ok.length>0,{total:d.length,verified:ok.length,fixtures:d}];
-          });
-          await test('Boat touch entry and exit at Ghat',async()=>{
-            await ev('review.pose(0,-104.75,0,0)');await delay(850);
-            const hint=await ev('review.active');const b=await tap('[data-action=interact]');
-            const on=await ev('({boat:review.control,exit:kh38ExitState?.(),label:document.querySelector("[data-action=interact]").getAttribute("aria-label")})');
-            const x=await box('[data-action=interact]');if(x&&on.boat)await tap('[data-action=interact]');
-            const off=!(await ev('!!review.control'));if(!off)await ev('criticalTest.exit()');
-            return [b.hit&&/Ghat/.test(on.boat||'')&&off,{hint,on,off,exitTarget:x}];
-          });
-          const cameraModes=async()=>{
-            const first=await ev('(()=>{criticalTest.camera("first");criticalTest.step(.08);return vehicleViewDebug()})()');
-            const third=await ev('(()=>{criticalTest.camera("third");criticalTest.step(.08);return vehicleViewDebug()})()');
-            const separation=Math.hypot(...first.camera.map((v,i)=>v-third.camera[i]));
-            return {first,third,separation};
-          };
-          async function seat(target, point, role){
-            const spot=await ev('(()=>{const [x,z,h]=('+point+');for(const side of [1,-1])for(const d of [1.65,2.25,2.9,3.45])for(const along of [0,1.5,-1.5]){review.pose(x+side*d*Math.cos(h)+along*Math.sin(h),z-side*d*Math.sin(h)+along*Math.cos(h),h,0);const hint=kh27VehicleHint();if(hint&&new RegExp('+JSON.stringify(target)+',"i").test(hint))return {hint,x,z};}return null})()');
-            if(!spot)return {ok:false,error:'No nearby matching seat'};
-            await delay(400);
-            const shown=await tap('[data-action=interact]');
-            const selector=await ev('(()=>{const b=[...document.querySelectorAll("#kh27SeatPicker button")];const i=b.findIndex(el=>!el.disabled&&el.textContent.includes('+JSON.stringify(role)+'));return i<0?null:"#kh27SeatPicker button:nth-of-type("+(i+1)+")"})()');
-            if(!selector){await key('Escape','Escape');return {ok:false,spot,shown,error:'Role not offered'};}
-            await tap(selector);await delay(1100);const angles=await cameraModes();
-            const mode=await ev('({name:review.control,passenger:kh37PassengerState().passenger,brake:!document.querySelector("[data-action=brake]").hidden,horn:!document.querySelector("[data-action=horn]").hidden})');
-            const exit=await box('[data-action=interact]');if(exit&&mode.name)await tap('[data-action=interact]');
-            const left=!(await ev('!!review.control'));if(!left)await ev('criticalTest.exit()');
-            return {ok:!!mode.name&&angles.separation>.15,spot,mode,angles,left};
+          await ev('review.pose(7,120,0.785,-.047);criticalTest.camera("third");criticalTest.step(.1)');
+          await delay(2200);await shot('village-ground');
+          const ground=await ev('({g:kh24Graphics,cam:playerDebug().camera})');
+          console.log('Fixed camera evidence: '+JSON.stringify(ground));
+          if(high){
+           await test('Map, Photo and single-stick HUD remain reachable at High',async()=>{const w=await box('.kh22Move'),l=await box('.kh22Look'),m=await box('#khRadar'),p=await box('#kh27PhotoHUD');return [w?.hit&&!l&&m?.hit&&p?.hit,{w,l,m,p}];});
+           await test('Ghat boat shows Return and touch exits to shore',async()=>{
+             await ev('review.pose(0,-104.75,0,0)');await delay(900);
+             const b=await tap('[data-action=interact]');
+             const on=await ev('({boat:review.control,label:document.querySelector("[data-action=interact]").getAttribute("aria-label"),brake:!document.querySelector("[data-action=brake]").hidden,horn:!document.querySelector("[data-action=horn]").hidden})');
+             const x=await box('[data-action=interact]');
+             if(x&&on.boat)await tap('[data-action=interact]');
+             const off=!(await ev('!!review.control'));
+             if(!off)await ev('criticalTest.exit()');
+             return [b.hit&&/Ghat/.test(on.boat||'')&&on.label==='Return to ghat'&&!on.brake&&!on.horn&&off,{on,off,x}];
+           });
+           await test('Low remains manual; switching back restores High',async()=>{
+             await key('Escape','Escape');
+             const info=await ev('(()=>{return [...document.querySelectorAll("button.kh21Choice")].map((b,i)=>({i,t:b.textContent.trim(),visible:!!b.getClientRects().length})).filter(x=>x.visible).slice(0,3)})()');
+             const pick=async name=>{const d=info.find(x=>x.t.startsWith(name));if(!d)throw Error(JSON.stringify(info));const selector=await ev('(()=>{const node=document.querySelectorAll("button.kh21Choice")['+d.i+'];node.id="qa-selected-choice";return "#qa-selected-choice"})()');try{return await tap(selector)}finally{await ev('document.querySelector("#qa-selected-choice")?.removeAttribute("id")')}};
+             await pick('Low');const low=await ev('({p:kh24Graphics.profile,r:kh24Graphics.renderSize,tier:kh24Graphics.androidTier})');
+             await pick('High');const final=await ev('({p:kh24Graphics.profile,r:kh24Graphics.renderSize,tier:kh24Graphics.androidTier})');
+             await key('Escape','Escape');
+             return [low.p==='Low (SDR)'&&low.tier===0&&low.r[0]<final.r[0]&&final.p==='High (SDR)'&&final.tier>=1,{low,final}];
+           });
           }
-          for(const [label,point,needle,role] of [
-            ['Village bus','(()=>{const a=v14Test.busCity();return [a[0],a[1],-Math.PI/2]})()','bus|MSRTC','Passenger'],
-            ['Field tractor','(()=>{const t=review.tractors.field;return [...t.position,t.heading||0]})()','Tractor','Driver'],
-            ['Mountain tractor','(()=>{const t=review.tractors.mountain;return [...t.position,t.heading||0]})()','Tractor','Driver'],
-            ['Mahadev taxi','(()=>{const t=kh64ParkingState().find(v=>/taxi/i.test(v.id));return [t.position[0],t.position[2],t.heading||0]})()','Taxi','Driver']
-          ])await test(label+' seat and angles',async()=>{const a=await seat(needle,point,role);return [a.ok,a]});
-          const shot=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/parity.png',Buffer.from(shot.data,'base64'));
           ws.close();
           JS
           node "$RUNNER_TEMP/test.mjs" | tee evidence/parity-log.txt
+          adb exec-out screencap -p > evidence/after-tests.png
       - name: Record Android log
         if: always()
         run: adb logcat -d -t 3000 > evidence/logcat.txt || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: khakata-single-stick-hud-and-vehicles
+          name: khakata-graphics-${{ matrix.variant }}
           path: |
             evidence/*.log
             evidence/*.txt
