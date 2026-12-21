@@ -175,7 +175,7 @@ jobs:
           async function tap(selector){const b=await box(selector);if(!b)throw Error('Not visible: '+selector);await touch('touchStart',[{x:b.x,y:b.y,id:1}]);await touch('touchEnd');await delay(500);return b;}
           async function key(code,key){await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',code,key});await cdp('Input.dispatchKeyEvent',{type:'keyUp',code,key});await delay(500);}
           await test('offline-ready-landscape-WebGL2',async()=>{const d=await ev('({ready:window.ready,h:innerHeight,w:innerWidth,graphics:window.kh24Graphics,android:/Android/.test(navigator.userAgent),origin:location.origin,online:navigator.onLine})');return [d.ready&&d.android&&d.w>d.h&&d.graphics.webgl2,d];});
-          const native=name=>writeFileSync('evidence/'+name+'.png',execFileSync('adb',['exec-out','screencap','-p']));
+          const native=name=>writeFileSync('evidence/'+name+'.png',execFileSync('adb',['exec-out','screencap','-p'],{maxBuffer:16*1024*1024,timeout:30000}));
           const state=()=>ev('(()=>{const c=[...document.querySelectorAll("body>canvas")].find(e=>e.width===kh24Graphics.renderSize[0]&&e.height===kh24Graphics.renderSize[1]);return {g:{...kh24Graphics},size:c&&[c.width,c.height],display:c&&[c.getBoundingClientRect().width,c.getBoundingClientRect().height],drawn:review.state[5],camera:playerDebug().camera}})()');
           async function choose(name){
             await key('Escape','Escape');
