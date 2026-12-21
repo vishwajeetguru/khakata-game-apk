@@ -26,6 +26,8 @@ body.kh48Mobile #khTouch #kh44FaceView[data-kh48-control] {
 def android_runtime_bytes(path, data):
     patch = lambda before, after, label: replace_once(data, before, after, label)
     if path == "index.html":
+        if b'id="kh-android-controls"' in data:
+            raise ValueError("Android control styles already present")
         return patch(b"<body>", _ANDROID_STYLE + b"<body>", "Android control styles")
     if path == "src/game.js":
         return patch(b"[[.66,145000],[.78,176000],[.61,118000]][mode]",
