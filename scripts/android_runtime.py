@@ -194,6 +194,102 @@ khAndroidSky.visible=false;khAndroidSky.frustumCulled=false;khAndroidSky.renderO
  khAndroidSky.visible=worldQuality;khAndroidSky.position.copy(camera.position);
  renderer.setRenderTarget(target);renderer.render(street,camera);if(mounted&&!thirdPerson&&!avatar.r.visible)showBars()""",
             "apply world quality only in Android High")
+        data = patch(
+            b"function khAndroidBudget(dt){",
+            b"""let khAndroidFhdRequested=false;
+try{khAndroidFhdRequested=localStorage.getItem('khAndroidFhd')==='1';}catch{}
+const khAndroidFhdActive=()=>kh47Mobile&&mode===1&&khAndroidFhdRequested&&!kh34Forced&&!kh47Recovery&&!kh51BudgetRescue;
+function khAndroidBudget(dt){
+ if(khAndroidFhdActive())return;""",
+            "fixed Full HD request and normal High governor separation")
+        data = patch(
+            b"const label=['Auto','High','Low'][mode]+(hdr?' (HDR)':' (SDR)');",
+            b"const label=khAndroidFhdActive()?'Full HD (SDR)':['Auto','High','Low'][mode]+(hdr?' (HDR)':' (SDR)');",
+            "active Full HD label")
+        data = patch(
+            b"  $('v7Quality').value=String(mode);",
+            b"""  if(kh47Mobile&&!$('v7Quality').querySelector('option[value="3"]')){
+   const fhd=document.createElement('option');fhd.value='3';fhd.textContent='Full HD 1080p';$('v7Quality').append(fhd);
+  }
+  if(opts[3])opts[3].disabled=!!(kh34Forced||kh47Recovery||kh51BudgetRescue);
+  $('v7Quality').value=khAndroidFhdActive()?'3':String(mode);""",
+            "selectable 1080p quality option")
+        data = patch(
+            b""" let w=Math.max(2,Math.floor(innerWidth*ratio)),h=Math.max(2,Math.floor(innerHeight*ratio));
+ const prior=window.kh24Graphics.renderSize;if(prior&&prior[0]===w&&prior[1]===h)return;""",
+            b""" const fullHD=khAndroidFhdActive();
+ let w=fullHD?1920:Math.max(2,Math.floor(innerWidth*ratio)),h=fullHD?1080:Math.max(2,Math.floor(innerHeight*ratio));
+ window.kh24Graphics.fhdRequested=khAndroidFhdRequested;
+ window.kh24Graphics.fhdActive=fullHD;
+ if(fullHD){
+   const fit=Math.min(innerWidth/1920,innerHeight/1080);
+   const cssW=1920*fit,cssH=1080*fit;
+   Object.assign(canvas.style,{position:'absolute',left:(innerWidth-cssW)*.5+'px',top:(innerHeight-cssH)*.5+'px',width:cssW+'px',height:cssH+'px'});
+ }else Object.assign(canvas.style,{position:'',left:'',top:'',width:'100vw',height:'100vh'});
+ const prior=window.kh24Graphics.renderSize;if(prior&&prior[0]===w&&prior[1]===h)return;""",
+            "exact 1920 by 1080 render target and aspect-correct presentation")
+        data = patch(
+            b"renderer.setSize(w,h,false);canvas.style.width='100vw';canvas.style.height='100vh'",
+            b"renderer.setSize(w,h,false)",
+            "preserve fitted display dimensions")
+        data = patch(
+            b"""function kh20Quality(selection){
+ mode=[0,1,2].includes(selection)?selection:0;""",
+            b"""function kh20Quality(selection,persistAndroid=true){
+ if(selection===3&&(kh34Forced||kh47Recovery||kh51BudgetRescue||!kh47Mobile))return;
+ khAndroidFhdRequested=selection===3;
+ if(persistAndroid&&kh47Mobile)try{localStorage.setItem('khAndroidFhd',khAndroidFhdRequested?'1':'0');}catch{}
+ mode=selection===3?1:[0,1,2].includes(selection)?selection:0;""",
+            "persist explicit 1080p selection")
+        data = patch(
+            b"kh20Quality(mode);$('quality')",
+            b"kh20Quality(khAndroidFhdRequested&&mode===1&&!kh34Forced&&!kh47Recovery?3:mode,false);$('quality')",
+            "restore the chosen Full HD mode after relaunch")
+        data = patch(
+            b"kh20Quality(n);try{localStorage.setItem('kh50Quality',String(n))",
+            b"kh20Quality(n);try{localStorage.setItem('kh50Quality',String(n===3?1:n))",
+            "keep the High baseline for 1080p preference")
+        data = patch(
+            b"window.kh20InstallMenu?.(settings,{cue:villageSounds.menuCue,renderSize:()=>[frame.width,frame.height]});",
+            b"kh50RefreshGraphics();window.kh20InstallMenu?.(settings,{cue:villageSounds.menuCue,renderSize:()=>[frame.width,frame.height]});",
+            "populate the quality row before pause menu hydration")
+        data = patch(
+            b" const target=kh21FlightTarget();",
+            b""" const target=khAndroidFhdActive()?frame:kh21FlightTarget();
+ window.kh24Graphics.sceneRenderSize=[target.width,target.height];""",
+            "verify actual scene render resolution, including eagle camera")
+        data = patch(
+            b"khAndroidSurface:{value:0},khAndroidContact:",
+            b"khAndroidSurface:{value:0},khAndroidNativeDetail:{value:0},khAndroidContact:",
+            "Full HD material-detail uniform")
+        data = patch(
+            b"uniform float khAndroidSurface;uniform vec4 khAndroidContact;",
+            b"uniform float khAndroidSurface,khAndroidNativeDetail;uniform vec4 khAndroidContact;",
+            "Full HD surfacing shader quality guard")
+        data = patch(
+            b""" n=normalize(n+vec3(rip.x,0.,rip.y)*2.);""",
+            b""" if(khAndroidNativeDetail>.5){
+   float materialFade=1.-smoothstep(9.,43.,depth);
+   // Keep rain puddles flat; reveal the dry aggregate without adding a texture.
+   vec2 relief=(fine.rb-.5)*.083*materialFade*(1.-wetness);
+   n=normalize(n+vec3(relief.x,0.,relief.y));
+ }
+ n=normalize(n+vec3(rip.x,0.,rip.y)*2.);""",
+            "Full HD aggregate normal variation")
+        data = patch(
+            b"""   terrain*=1.+(soilGrain.g-.5)*.15*coverage;
+   base=mix(base,terrain,.57+.22*coverage);""",
+            b"""   terrain*=1.+(soilGrain.g-.5)*.15*coverage;
+   if(khAndroidNativeDetail>.5){
+     float blades=smoothstep(.39,.72,texture2D(ageTex,P.xz*vec2(4.4,1.7)).g);
+     terrain*=1.+(blades-.48)*.24*coverage*(1.-soil);
+   }
+   base=mix(base,terrain,.57+.22*coverage);""",
+            "Full HD grass detail with distance fade")
+        data = patch(
+            b" atmosphere.khAndroidSurface.value=worldQuality?1:0;",
+            b" atmosphere.khAndroidSurface.value=worldQuality?1:0;\n atmosphere.khAndroidNativeDetail.value=khAndroidFhdActive()?1:0;",
+            "enable fine terrain detail only in actual Full HD")
         return patch(
           b" let [hz,top,len]=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name]",
           b" const toneSpec=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name];if(!toneSpec)return;const [hz,top,len]=toneSpec", "guard unsupported ambient animal cue")
