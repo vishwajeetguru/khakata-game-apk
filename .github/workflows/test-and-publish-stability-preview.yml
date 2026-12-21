@@ -171,7 +171,10 @@ jobs:
           # Exact same staged runtime, signed with the same disposable key. Only this CI copy enables inspection.
           adb install -r "$RUNNER_TEMP/stability-diagnostics.apk"
           adb shell pm clear in.khakata.game.stabilitypreview
-          node android-src/scripts/test-stability.mjs | tee evidence/graphics-checks.txt
+          node --version
+          opts=()
+          if [[ "$(node -p 'typeof WebSocket')" == undefined ]]; then opts+=(--experimental-websocket); fi
+          node "${opts[@]}" android-src/scripts/test-stability.mjs | tee evidence/graphics-checks.txt
       - name: Keep non-secret install evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
