@@ -33,9 +33,11 @@ def android_runtime_bytes(path, data):
         return patch(b"[[.66,145000],[.78,176000],[.61,118000]][mode]",
                      b"[[.66,145000],[.96,270000],[.61,118000]][mode]", "High SDR ceiling")
     if path == "src/v48-mobile-layout.js":
-        return patch(b"wheel:['Emotes',28,73,0],eagleCall:",
+        data = patch(b"wheel:['Emotes',28,73,0],eagleCall:",
                      b"wheel:['Emotes',28,73,0],faceView:['Face view',31,22,1],eagleCall:",
                      "customizable Face View position")
+        return patch(b"'wheel','eagleCall','talk'", b"'wheel','faceView','eagleCall','talk'",
+                     "Face View in on-foot layout editor")
     if path == "src/mobile.js":
         data = patch(b"""     function end(e){if(id===null||e&&e.pointerId!==id)return;const active=id;id=null;if(el.hasPointerCapture(active))el.releasePointerCapture(active);knob.style.removeProperty('--kx');knob.style.removeProperty('--ky');if(aim)look=[0,0];else{Object.assign(axes,{active:false,front:0,side:0});for(const k of movement)api.getKeys()[k]=false;}}
      el.onpointerdown=e=>{if(e.button!==0||id!==null)return;e.preventDefault();id=e.pointerId;el.setPointerCapture(id);move(e)};
