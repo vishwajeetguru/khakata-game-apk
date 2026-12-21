@@ -7,7 +7,7 @@ permissions:
 jobs:
   released-apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 24
     strategy:
       fail-fast: false
       matrix:
@@ -97,17 +97,18 @@ jobs:
           jar cf "$td/classes.jar" -C "$td/javac" .
           "$bt/d8" --lib "$jarfile" --min-api 26 --output "$td/dex" "$td/classes.jar"
           if [[ "$QA_VARIANT" == controls ]]; then
-            curl -fsSL 'https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/ae30731792e7f1f8ab3aa475b38547270ceaf970/scripts/android_runtime.py' -o "$td/android_runtime.py"
+            curl -fsSL 'https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/34b1e91488153ca04f226c0d932bc9e68f5d248e/scripts/android_runtime.py' -o "$td/android_runtime.py"
             PYTHONPATH="$td" python - evidence/game.apk "$td/copy.apk" <<'PY'
           import sys, zipfile
           from android_runtime import android_runtime_bytes
           changed=set()
-          allow={'index.html','src/mobile.js','src/v48-mobile-layout.js'}
+          allow={'index.html','src/game.js','src/mobile.js','src/v48-mobile-layout.js'}
           prefix='assets/web/'
           with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2],'w') as b:
               for i in a.infolist():
                   old=a.read(i); raw=i.filename.removeprefix(prefix)
-                  data=android_runtime_bytes(raw,old) if i.filename.startswith(prefix) and raw in allow else old
+                  expected=old.replace(b"[[.66,145000],[.96,270000],[.61,118000]][mode]",b"[[.66,145000],[.78,176000],[.61,118000]][mode]") if raw=="src/game.js" else old
+                  data=android_runtime_bytes(raw,expected) if i.filename.startswith(prefix) and raw in allow else old
                   if data!=old: changed.add(raw)
                   b.writestr(i,data)
           assert changed==allow,changed
@@ -126,7 +127,7 @@ jobs:
           with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2]) as b:
               files=[n for n in a.namelist() if n.startswith('assets/web/')]
               assert len(files)==232 and all(a.getinfo(n).compress_type==b.getinfo(n).compress_type for n in files)
-              allow={'assets/web/'+n for n in ['index.html','src/mobile.js','src/v48-mobile-layout.js']} if os.environ['QA_VARIANT']=='controls' else set()
+              allow={'assets/web/'+n for n in ['index.html','src/game.js','src/mobile.js','src/v48-mobile-layout.js']} if os.environ['QA_VARIANT']=='controls' else set()
               actual={n for n in files if a.read(n)!=b.read(n)}
               assert actual==allow,actual
               print(f'{len(files)} game files; {len(actual)} changed')
@@ -171,6 +172,29 @@ jobs:
           async function tap(selector){const b=await box(selector);if(!b)throw Error('Not visible: '+selector);await touch('touchStart',[{x:b.x,y:b.y,id:1}]);await touch('touchEnd');await delay(500);return b;}
           async function key(code,key){await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',code,key});await cdp('Input.dispatchKeyEvent',{type:'keyUp',code,key});await delay(500);}
           await test('offline-ready-landscape-WebGL2',async()=>{const d=await ev('({ready:window.ready,h:innerHeight,w:innerWidth,graphics:window.kh24Graphics,android:/Android/.test(navigator.userAgent),origin:location.origin,online:navigator.onLine})');return [d.ready&&d.android&&d.w>d.h&&d.graphics.webgl2,d];});
+          const hud=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/new-hud.png',Buffer.from(hud.data,'base64'));
+          await test('One Move stick, no Look stick, map far right and photo separate',async()=>{
+            const a=await box('.kh22Move'), b=await box('.kh22Look'),m=await box('#khRadar'),p=await box('#kh27PhotoHUD'),f=await box('#kh44FaceView'),g=await box('[data-extra=wheel]');
+            return [a?.hit&&!b&&m?.hit&&m.x>p?.x&&m.x-p.x>(m.w+p.w)*.5&&p.hit&&f?.hit&&g?.hit,{a,b,m,p,f,g}];
+          });
+          await test('Two thumbs: left stick moves and right field swipe turns camera',async()=>{
+            const s=await box('.kh22Move'),a=await ev('({p:playerDebug().position,c:playerDebug().camera})');await touch('touchStart',[{x:s.x,y:s.y,id:1},{x:innerWidthForTest(),y:184,id:2}]);
+            await touch('touchMove',[{x:s.x-s.w*.32,y:s.y,id:1},{x:innerWidthForTest()+66,y:189,id:2}]);await delay(1650);
+            const held=await ev('({...KHMobile.axes})');await touch('touchEnd');await delay(450);
+            const end=await ev('({p:playerDebug().position,c:playerDebug().camera,axes:{...KHMobile.axes},lookNode:!!document.querySelector(".kh22Look")})');
+            const dist=(x,y)=>Math.hypot(...x.map((v,i)=>v-y[i]));
+            return [held.active&&!end.axes.active&&!end.lookNode&&dist(a.p,end.p)>.2&&dist(a.c,end.c)>.2,{a,held,end}];
+          });
+          await test('Pinch-free camera release and minimap after swiping',async()=>{
+            await touch('touchStart',[{x:384,y:184,id:4}]);await touch('touchMove',[{x:444,y:169,id:4}]);await touch('touchCancel');await delay(450);
+            const m=await tap('#khRadar');const open=await ev('document.body.classList.contains("mapOn")');if(open)await key('Escape','Escape');return [m.hit&&open,{m,open}];
+          });
+          await test('Pause, actions, Face, Block, Punch and Jump have separate touch targets',async()=>{
+            const a={};for(const s of ['#khGear','[data-extra=wheel]','#kh44FaceView','[data-extra=aim]','[data-extra=fire]','[data-action=brake]'])a[s]=await box(s);
+            const labels=await ev('["aim","fire"].map(k=>{const e=document.querySelector("[data-extra="+k+"]");return [e.getAttribute("aria-label"),getComputedStyle(e.querySelector("span")).display,!!e.querySelector("[data-glyph=boxing]")]})');
+            return [Object.values(a).every(x=>x?.hit&&x.w>=44&&x.h>=44)&&labels.every(l=>l[1]==='none'&&l[2]),{a,labels}];
+          });
+          function innerWidthForTest(){return 388;}
           const tab=async sel=>ev('document.querySelector('+JSON.stringify('#v7Tabs '+sel)+').click()');
           const openPause=async()=>{if(!(await ev('document.querySelector("#khSettings").open')))await key('Escape','Escape');};
           const closePause=async()=>{if(await ev('document.querySelector("#khSettings").open'))await key('Escape','Escape');};
@@ -187,7 +211,7 @@ jobs:
             await openPause();await tab('[data-tab=controls]');await tap('#kh48Customize');
             const d=await ev('(()=>{const sel=document.querySelector("#kh48Control"),p=document.querySelector("#kh48Mode");const face=[...sel.options].some(n=>n.value==="faceView"&&!n.hidden);const modes=[...p.options].map(e=>e.textContent);const n=document.querySelector("#kh48Size");n.value=110;n.dispatchEvent(new Event("input",{bubbles:true}));return {face,modes}})()');
             await tap('#kh48Layout [data-do=save]');
-            const saved=await ev('({size:JSON.parse(localStorage.getItem("kh48MobileLayout-1")||"{}").move?.scale,closed:document.querySelector("#kh48Layout").hidden})');
+            const saved=await ev('({size:JSON.parse(localStorage.getItem("kh49AndroidLayout-1")||"{}").move?.scale,closed:document.querySelector("#kh48Layout").hidden})');
             await closePause();return [d.face&&d.modes.length===3&&saved.closed&&saved.size===110,{d,saved}];
           });
           await test('Bike context: Boost, Brake, Horn and stopped exit',async()=>{
@@ -207,13 +231,38 @@ jobs:
             const a=await ev('kh54EagleControlState()');const b=await tap('#kh54EagleCall');const c=await ev('kh54EagleControlState()');return [b.hit&&a.called!==c.called,{a,b,c}];
           });
           await test('DSLR opens and exits',async()=>{
-            await key('Semicolon',';');const open=await ev('!!kh30PhotoState().active');
+            const photo=await tap('#kh27PhotoHUD');const open=await ev('!!kh30PhotoState().active');
             if(open)await key('Escape','Escape');const closed=!(await ev('!!kh30PhotoState().active'));
-            return [open&&closed,{open,closed}];
+            return [photo.hit&&open&&closed,{open,closed}];
           });
           await test('World: weather tab, city geometry, traffic lights, train, NPCs, vehicles',async()=>{
             const city=await ev('(()=>{const s=v13Test.state(),n=v14Test.state(),v=v11Test.state();return {cityBuildings:s.cityBuildings,roads:s.roads,traffic:s.traffic.slice(0,30).map(t=>t.kind),train:s.train,npcs:n.npcs,signals:v14Test.signal(),horse:v.horse.skinned,shops:v.shops.length,rain:v7Test.state().rain}})()');
             return [city.cityBuildings>0&&city.roads>0&&city.traffic.length>0&&!!city.train&&city.npcs>0&&city.horse>0&&city.shops>0&&typeof city.rain==="boolean",city];
+          });
+          await test('Vehicle angle sweep: authored parked rides',async()=>{
+            const names=await ev('criticalTest.rides');const results=[];
+            for(let i=0;i<names.length;i++){
+              try{
+                const value=await ev('(()=>{criticalTest.exit();criticalTest.mount('+i+');const f=m=>{criticalTest.camera(m);criticalTest.step(.1);return vehicleViewDebug()};const first=f("first"),third=f("third");criticalTest.exit();return {first,third}})()');
+                const shape=v=>({camera:v?.camera,mode:v?.mode,mounted:v?.mounted,controlled:v?.controlled});
+                results.push({name:names[i],first:shape(value.first),third:shape(value.third)});
+              }catch(e){results.push({name:names[i],error:String(e)});}
+            }
+            const changed=results.filter(r=>Array.isArray(r.first?.camera)&&Array.isArray(r.third?.camera)&&(r.first.mounted||r.first.controlled)&&Math.hypot(...r.first.camera.map((v,i)=>v-r.third.camera[i]))>.15);
+            return [changed.length===results.length&&changed.length>0,{total:results.length,verified:changed.length,results}];
+          });
+          await test('Vehicle angle fixtures: auto, bus, horse, city vehicles',async()=>{
+            const d=await ev('(()=>{const out=[];const cam=()=>{const f=m=>{criticalTest.camera(m);criticalTest.step(.1);const v=vehicleViewDebug();return {mode:v.mode,camera:v.camera,mounted:v.mounted,controlled:v.controlled}};return {first:f("first"),third:f("third")}};const go=(name,start)=>{try{criticalTest.exit();const result=start();out.push({name,result,angles:cam()});criticalTest.exit()}catch(e){out.push({name,error:String(e)})}};go("village auto driver",()=>v7Test.auto(0,false));go("village auto passenger",()=>v7Test.auto(1,true));go("horse",()=>v11Test.horseRide());const items=v15Test.state().vehicles;const kinds=new Set();for(let i=0;i<items.length;i++){const item=items[i];const kind=item.id||item.kind||"city vehicle";if(kinds.has(kind))continue;kinds.add(kind);if(kinds.size>12)break;go(kind,()=>v15Test.drive(i,false))}return out})()');
+            const ok=d.filter(r=>{const a=r.angles?.first,b=r.angles?.third;return (a?.mounted||a?.controlled)&&Array.isArray(a.camera)&&Array.isArray(b?.camera)&&Math.hypot(...a.camera.map((v,i)=>v-b.camera[i]))>.15;});
+            return [ok.length===d.length&&ok.length>0,{total:d.length,verified:ok.length,fixtures:d}];
+          });
+          await test('Boat touch entry and exit at Ghat',async()=>{
+            await ev('review.pose(0,-105.2,0,0)');await delay(850);
+            const hint=await ev('review.active');const b=await tap('[data-action=interact]');
+            const on=await ev('({boat:review.control,exit:kh38ExitState?.(),label:document.querySelector("[data-action=interact]").getAttribute("aria-label")})');
+            const x=await box('[data-action=interact]');if(x&&on.boat)await tap('[data-action=interact]');
+            const off=!(await ev('!!review.control'));if(!off)await ev('criticalTest.exit()');
+            return [b.hit&&/Ghat/.test(on.boat||'')&&off,{hint,on,off,exitTarget:x}];
           });
           const shot=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/parity.png',Buffer.from(shot.data,'base64'));
           ws.close();
@@ -225,7 +274,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: khakata-v66-android-14-${{ matrix.variant }}-controls-focus
+          name: khakata-single-stick-hud-and-vehicles
           path: |
             evidence/*.log
             evidence/*.txt
