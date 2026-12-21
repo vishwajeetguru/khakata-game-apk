@@ -129,12 +129,14 @@ public final class GameActivity extends Activity {
     @android.annotation.TargetApi(29)
     private static final class ThermalApi {
         static Object register(GameActivity activity,PowerManager power){
-            PowerManager.OnThermalStatusChangedListener listener=status->{
+            PowerManager.OnThermalStatusChangedListener listener=new PowerManager.OnThermalStatusChangedListener(){
+                @Override public void onThermalStatusChanged(int status){
                 if(activity.isFinishing()||activity.isDestroyed())return;
                 if(status>=PowerManager.THERMAL_STATUS_SEVERE&&activity.web!=null)activity.pauseForHeat();
                 else if(status<PowerManager.THERMAL_STATUS_SEVERE&&activity.recoveringFromHeat){
                     activity.recoveringFromHeat=false;
                     activity.showRecovery("The phone has cooled. You can retry in Mobile Safe.");
+                }
                 }
             };
             power.addThermalStatusListener(activity.getMainExecutor(),listener);
