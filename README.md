@@ -1,11 +1,13 @@
 # KHAKATA · Android
 
+**[Download KHAKATA APK for Android (~50 MB)](https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.1.0-v66-preview/KHAKATA-0.1.0-v66-preview.apk)** · V66 signed preview · Android 8.0+
+
 Standalone, sideloadable Android preview of the existing [KHAKATA browser game](https://github.com/vishwajeetguru/khakata-game), built from its V66 Movement Fixes release. Android and browser releases are independent: this repository owns APK packaging, while the browser repository owns the world and game logic.
 
 ## Install the preview
 
-1. Open this private repository's Releases page on Android while signed in to GitHub.
-2. Download the APK, tap it and approve installing from that download app if Android prompts. This is a preview build, not a Play Store release.
+1. Tap the direct APK link above on your Android phone. A GitHub account is not required.
+2. Open the downloaded APK and follow Android's install prompt for your browser if needed. This is a preview build, not a Play Store release.
 3. Open **KHAKATA**. The app uses landscape and bundles the web runtime and public game assets. No browser or Internet connection is required for the shipped core game.
 4. If a rendering issue stops the game, use **Retry in Mobile Safe** if offered. Update Android System WebView/Chrome if the game reports unavailable WebGL2.
 
