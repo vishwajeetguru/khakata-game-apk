@@ -38,12 +38,14 @@ public final class GameActivity extends Activity {
     private FrameLayout root;
     private WebView web;
     private boolean gameActive;
+    private GameUpdates updates;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(9,17,29));
         setContentView(root);
+        updates = new GameUpdates(this);
         immersive();
         if (WebView.getCurrentWebViewPackage()==null) showRecovery("Update Android System WebView or Chrome, then retry.");
         else launch(false);
@@ -82,6 +84,10 @@ public final class GameActivity extends Activity {
         s.setSupportZoom(false);
         w.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req){
+                if(req.isForMainFrame()&&"https://appassets.androidplatform.net/android-update".equals(req.getUrl().toString())){
+                    if(req.hasGesture())updates.check(true);
+                    return true;
+                }
                 return !req.isForMainFrame() || !"index.html".equals(assetPath(req.getUrl()));
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest req){return serve(req);}
@@ -131,9 +137,9 @@ public final class GameActivity extends Activity {
         .setNegativeButton("Keep playing",null).setPositiveButton("Exit",new DialogInterface.OnClickListener(){
             @Override public void onClick(DialogInterface d,int w){finish();}
         }).show();}
-    @Override protected void onPause(){if(web!=null){web.onPause();web.pauseTimers();}super.onPause();}
-    @Override protected void onResume(){super.onResume();if(web!=null){web.resumeTimers();web.onResume();}immersive();}
-    @Override protected void onDestroy(){destroyView();super.onDestroy();}
+    @Override protected void onPause(){if(updates!=null)updates.pause();if(web!=null){web.onPause();web.pauseTimers();}super.onPause();}
+    @Override protected void onResume(){super.onResume();if(web!=null){web.resumeTimers();web.onResume();}immersive();if(updates!=null)updates.resume();}
+    @Override protected void onDestroy(){if(updates!=null)updates.destroy();destroyView();super.onDestroy();}
 
     static String assetPath(Uri u){
         if(!"https".equals(u.getScheme())||!HOST.equals(u.getEncodedAuthority()))return null;
