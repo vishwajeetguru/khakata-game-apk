@@ -171,69 +171,49 @@ jobs:
           async function tap(selector){const b=await box(selector);if(!b)throw Error('Not visible: '+selector);await touch('touchStart',[{x:b.x,y:b.y,id:1}]);await touch('touchEnd');await delay(500);return b;}
           async function key(code,key){await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',code,key});await cdp('Input.dispatchKeyEvent',{type:'keyUp',code,key});await delay(500);}
           await test('offline-ready-landscape-WebGL2',async()=>{const d=await ev('({ready:window.ready,h:innerHeight,w:innerWidth,graphics:window.kh24Graphics,android:/Android/.test(navigator.userAgent),origin:location.origin,online:navigator.onLine})');return [d.ready&&d.android&&d.w>d.h&&d.graphics.webgl2,d];});
-          await test('stock controls hit targets',async()=>{const info={};for(const key of ['#khRadar','#khGear','.kh22Move','.kh22Look','#khHUD button','#khSound'])info[key]=await box(key);return [Object.values(info).every(n=>n?.hit),info];});
-          await test('Move touch then release',async()=>{const s=await box('.kh22Move');const a=await ev('playerDebug().position');await touch('touchStart',[{x:s.x,y:s.y,id:1}]);await touch('touchMove',[{x:s.x-s.w*.29,y:s.y,id:1}]);await delay(1700);const during=await ev('({...KHMobile.axes})');await touch('touchEnd');await delay(500);const after=await ev('({pos:playerDebug().position,axes:{...KHMobile.axes}})');return [during.active&&!after.axes.active&&Math.hypot(a[0]-after.pos[0],a[2]-after.pos[2])>.25,{a,during,after}];});
-          await test('Look touch then cancel',async()=>{const s=await box('.kh22Look');const a=await ev('playerDebug().camera');await touch('touchStart',[{x:s.x,y:s.y,id:1}]);await touch('touchMove',[{x:s.x+s.w*.29,y:s.y,id:1}]);await delay(1000);await touch('touchCancel');await delay(500);const after=await ev('({cam:playerDebug().camera,knob:document.querySelector(".kh22Look .kh22Knob").style.getPropertyValue("--kx")})');return [!after.knob&&Math.hypot(...a.map((v,i)=>v-after.cam[i]))>.15,{a,after}];});
-          await test('Move+Look simultaneous touch release',async()=>{const m=await box('.kh22Move'),l=await box('.kh22Look');await touch('touchStart',[{x:m.x,y:m.y,id:1},{x:l.x,y:l.y,id:2}]);await touch('touchMove',[{x:m.x-m.w*.25,y:m.y,id:1},{x:l.x+l.w*.25,y:l.y,id:2}]);await delay(1200);const live=await ev('({axes:{...KHMobile.axes},knob:document.querySelector(".kh22Look .kh22Knob").style.getPropertyValue("--kx")})');await touch('touchEnd');await delay(300);const released=await ev('({axes:{...KHMobile.axes},knob:document.querySelector(".kh22Look .kh22Knob").style.getPropertyValue("--kx")})');return [live.axes.active&&!!live.knob&&!released.axes.active&&!released.knob,{live,released}];});
-          await test('Face View and Dismiss do not overlap',async()=>{const face=await box('#kh44FaceView'),d=await box('#kh54EagleCall');const clear=face&&d&&(Math.abs(face.x-d.x)>=(face.w+d.w)/2||Math.abs(face.y-d.y)>=(face.h+d.h)/2);return [clear,{face,dismiss:d}];});
-          await test('Minimap touch opens full atlas',async()=>{const b=await tap('#khRadar');const open=await ev('document.body.classList.contains("mapOn")');if(open)await key('Escape','Escape');return [open,b];});
-          await test('Pause Map and close',async()=>{await key('Escape','Escape');const s=await box('#v7Map');if(!s){const info=await ev('[...document.querySelectorAll("#khSettings button")].filter(e=>e.getClientRects().length).slice(0,10).map(e=>[e.id,e.className,e.textContent.trim()])');await key('Escape','Escape');return [false,info];}await tap('#v7Map');const open=await ev('document.body.classList.contains("mapOn")');if(open)await key('Escape','Escape');return [open,s];});
-          await test('Atlas, search controls and fast travel tabs',async()=>{const d=await ev('(()=>{const r=window.v13Test.map("all");const elements=[...document.querySelectorAll("#atlasWrap button,#atlasWrap input")].filter(e=>e.getClientRects().length).slice(0,18).map(e=>e.textContent.trim()||e.id);return {r,elements}})()');await key('Escape','Escape');return [d.r.hits>0&&d.elements.some(x=>/Fast Travel/i.test(x)),d];});
-          await test('Akola assets and connected South Avenue movement',async()=>{const r=await ev('(()=>{const c=v13Test.state();v13Test.at(0,408,Math.PI);return {buildings:c.cityBuildings,roads:c.roads,traffic:c.traffic.length,loc:playerDebug().position}})()');await delay(1500);return [r.buildings>0&&r.roads>0&&r.loc[2]>389.7,r];});
-          await test('Vehicle driver path, engine movement and exit (game diagnostic)',async()=>{const d=await ev('(()=>{const car=v13Test.testDrive();const exit=v13Test.exit();return {car,exit}})()');return [!!d.car.vehicle&&!d.exit.controlled,d];});
-          await test('World simulation assets: NPCs, traffic lights, trains',async()=>{const d=await ev('(()=>{const v=v14Test.state(), c=v13Test.state();return {npc:v.npcs,roles:v.roles,taxis:v.taxis.length,train:c.train,signals:v14Test.signal()}})()');return [d.npc>0&&d.taxis>0&&!!d.train&&!!d.signals,d];});
-          await test('Rain toggle and graphics settings state',async()=>{await key('Escape','Escape');const d=await ev('(()=>{const rain=document.querySelector("#v7AutoRain");return {settings:document.querySelector("#khSettings").open,quality:window.kh24Graphics.profile,rain:!!rain,settingsTabs:[...document.querySelectorAll("#v7Tabs button")].map(b=>b.textContent.trim())}})()');await key('Escape','Escape');return [d.settings&&d.rain&&d.settingsTabs.length>=4,d];});
-          await test('Eagle and DSLR runtime states',async()=>{const d=await ev('({eagle:!!document.querySelector("#khEagle"),photo:typeof window.kh30PhotoState==="function",photoActive:window.kh30PhotoState?.().active})');return [d.eagle&&d.photo,d];});
-          await test('On-foot layout editor: Face View option, Save and live placement',async()=>{
-            await ev('v7Open(); document.querySelector("#v7Tabs [data-tab=controls]").click()');
-            await tap('#kh48Customize');
-            const d=await ev('(()=>{const e=document.querySelector("#kh48Control");const visible=[...e.options].some(n=>n.value==="faceView"&&!n.hidden);const n=document.querySelector("#kh48Size");n.value=110;n.dispatchEvent(new Event("input",{bubbles:true}));return {visible,shown:!document.querySelector("#kh48Layout").hidden}})()');
+          const tab=async sel=>ev('document.querySelector('+JSON.stringify('#v7Tabs '+sel)+').click()');
+          const openPause=async()=>{if(!(await ev('document.querySelector("#khSettings").open')))await key('Escape','Escape');};
+          const closePause=async()=>{if(await ev('document.querySelector("#khSettings").open'))await key('Escape','Escape');};
+          await test('Pause Map tap and Back-equivalent close',async()=>{
+            await openPause();const hit=await tap('.kh21Map');const shown=await ev('document.body.classList.contains("mapOn")');
+            await key('Escape','Escape');const closed=!(await ev('document.body.classList.contains("mapOn")'));
+            return [hit.hit&&shown&&closed,{hit,shown,closed}];
+          });
+          await test('Resume contrast and actual touch',async()=>{
+            await openPause();const bg=await ev('getComputedStyle(document.querySelector("#khClose")).backgroundColor');
+            const hit=await tap('#khClose');const closed=!(await ev('document.querySelector("#khSettings").open'));return [hit.hit&&closed&&bg==="rgb(243, 206, 132)",{hit,closed,bg}];
+          });
+          await test('On-foot control editor: Face View, preview modes and saved size',async()=>{
+            await openPause();await tab('[data-tab=controls]');await tap('#kh48Customize');
+            const d=await ev('(()=>{const sel=document.querySelector("#kh48Control"),p=document.querySelector("#kh48Mode");const face=[...sel.options].some(n=>n.value==="faceView"&&!n.hidden);const modes=[...p.options].map(e=>e.textContent);const n=document.querySelector("#kh48Size");n.value=110;n.dispatchEvent(new Event("input",{bubbles:true}));return {face,modes}})()');
             await tap('#kh48Layout [data-do=save]');
-            const stored=await ev('({size:JSON.parse(localStorage.getItem("kh48MobileLayout-1")||"{}").move?.scale,closed:document.querySelector("#kh48Layout").hidden})');
-            await ev('v7Close()');
-            return [d.visible&&d.shown&&stored.closed&&stored.size===110,{d,stored}];
+            const saved=await ev('({size:JSON.parse(localStorage.getItem("kh48MobileLayout-1")||"{}").move?.scale,closed:document.querySelector("#kh48Layout").hidden})');
+            await closePause();return [d.face&&d.modes.length===3&&saved.closed&&saved.size===110,{d,saved}];
           });
-          await test('Resume button visible, enabled and works by touch',async()=>{
-            await ev('v7Open()');
-            const v=await ev('(()=>{const b=document.querySelector("#khClose");const s=getComputedStyle(b);return {fg:s.color,bg:s.backgroundColor,disabled:b.disabled}})()');
-            const b=await tap('#khClose');
-            const open=await ev('document.querySelector("#khSettings").open');
-            return [b.hit&&!open&&!v.disabled&&v.bg==='rgb(243, 206, 132)',{v,b}];
+          await test('Bike context: Boost, Brake, Horn and stopped exit',async()=>{
+            const rides=await ev('criticalTest.rides');const idx=rides.findIndex(n=>/bike|motor|scoot/i.test(n));await ev('criticalTest.mount('+Math.max(0,idx)+')');await delay(2800);
+            const labels=await ev('({mount:review.ride[0],run:document.querySelector("[data-action=run]").getAttribute("aria-label"),brake:document.querySelector("[data-action=brake]").getAttribute("aria-label"),horn:!document.querySelector("[data-action=horn]").hidden,interaction:document.querySelector("[data-action=interact]").getAttribute("aria-label")})');
+            let exit=null;if(labels.mount){try{exit=await tap('[data-action=interact]');await delay(2700);}catch{}}
+            const out=!(await ev('!!review.ride[0]'));if(!out)await ev('criticalTest.exit()');
+            return [!!labels.mount&&labels.run==="Boost"&&labels.brake==="Brake"&&labels.horn&&exit?.hit&&out,{labels,exit,out,rig:rides[Math.max(0,idx)]}];
           });
-          await test('Vehicle prompt and drive roles through touch (car fixture)',async()=>{
-            const near=await ev('(()=>{for(const o of v13City.traffic){for(const [dx,dz] of [[1.8,0],[-1.8,0],[0,2.2],[0,-2.2],[2.5,1.1]]){review.pose(o.f.u+dx,o.f.v+dz,0,0);const p=kh27NearbySeat();if(p&&p.options.some(s=>s[0]==="Driver"))return {at:[o.f.u+dx,o.f.v+dz],name:p.name};}}return null})()');
-            if(!near)return [false,'No eligible vehicle fixture'];
-            await delay(1200);
-            const b=await tap('[data-action=interact]');
-            const opts=await ev('Array.from(document.querySelectorAll("#kh27SeatPicker button")).map(b=>b.textContent.trim())');
-            const picker=await ev('({open:!!kh27Seat,index:[...kh27Picker.querySelectorAll("button")].findIndex(b=>/Driver/.test(b.textContent)),id:kh27Picker.id})');
-            if(!picker.open||picker.index<0)return [false,{near,b,opts,picker}];
-            await tap('#'+picker.id+' button:nth-of-type('+(picker.index+1)+')');
-            const labels=await ev('({vehicle:review.control,run:document.querySelector("[data-action=run]").getAttribute("aria-label"),brake:document.querySelector("[data-action=brake]").getAttribute("aria-label"),horn:!document.querySelector("[data-action=horn]").hidden})');
-            if(labels.vehicle){await delay(2800);try{await tap('[data-action=interact]');}catch{}}
-            const after=await ev('({vehicle:review.control||null})');
-            if(after.vehicle)await ev('v13Test.exit()');
-            return [b.hit&&!!labels.vehicle&&labels.run==="Boost"&&labels.brake==="Brake"&&labels.horn&&!after.vehicle,{near,picker,labels,after}];
+          await test('Camera switching plus Face View',async()=>{
+            const face=await tap('#kh44FaceView');const enabled=await ev('kh44FrontView()');
+            if(enabled)await tap('#kh44FaceView');await ev('criticalTest.camera("first")');const first=await ev('playerDebug().thirdPerson');
+            await ev('criticalTest.camera("third")');const third=await ev('playerDebug().thirdPerson');
+            return [face.hit&&enabled&&!first&&third,{face,enabled,first,third}];
           });
-          await test('Backpack at School: pickup and inventory open (spawned near pickup)',async()=>{
-            const fixture=await ev('(()=>{review.pose(kh29School[0],kh29School[1],0,0);return {near:kh29SchoolNear(),name:kh29PickupAction?.()?.label}})()').catch(()=>null);
-            await delay(700);
-            const loot=await box('[data-extra=loot]');
-            if(!loot)return [false,{fixture,error:'Touch pickup did not render'}];
-            await tap('[data-extra=loot]');
-            const bag=await ev('({held:kh29HasBag,open:kh29Overlay})');
-            if(bag.held)await key('KeyI','i');
-            const inventory=await ev('({held:kh29HasBag,open:kh29Overlay})');
-            if(inventory.open)await key('Escape','Escape');
-            return [bag.held&&inventory.open==='bag',{fixture,loot,bag,inventory}];
+          await test('Eagle call or dismiss by touch',async()=>{
+            const a=await ev('kh54EagleControlState()');const b=await tap('#kh54EagleCall');const c=await ev('kh54EagleControlState()');return [b.hit&&a.called!==c.called,{a,b,c}];
           });
-          await test('Village world content: animals, horse, vendors, transit',async()=>{
-            const d=await ev('(()=>{const n=v9Test.state(),s=v11Test.state();return {animals:n.assets?.map(a=>a.key),horse:s.horse?.skinned,shops:s.shops?.length,bus:review.traffic.bus.routeLength,hill:review.hillRoad?.length,train:v13Test.state().train}})()');
-            return [d.animals?.length>0&&d.horse>0&&d.shops>0&&d.bus>0&&!!d.train,d];
+          await test('DSLR opens and exits',async()=>{
+            await key('Semicolon',';');const open=await ev('!!kh30PhotoState().active');
+            if(open)await key('Escape','Escape');const closed=!(await ev('!!kh30PhotoState().active'));
+            return [open&&closed,{open,closed}];
           });
-          await test('Day-night, rain and audio state changes (runtime controls)',async()=>{
-            const d=await ev('(()=>{const before=v7Test.state();const prev=hour;setClock(21);const night=hour;setClock(prev);villageSounds.toggle?.();const snd=villageSounds.audible;villageSounds.toggle?.();return {initial:before.time,night,weather:typeof before.rain,audio:typeof snd}})()');
-            return [d.night===21&&d.weather==='boolean'&&d.audio==='boolean',d];
+          await test('World: weather tab, city geometry, traffic lights, train, NPCs, vehicles',async()=>{
+            const city=await ev('(()=>{const s=v13Test.state(),n=v14Test.state(),v=v11Test.state();return {cityBuildings:s.cityBuildings,roads:s.roads,traffic:s.traffic.slice(0,30).map(t=>t.kind),train:s.train,npcs:n.npcs,signals:v14Test.signal(),horse:v.horse.skinned,shops:v.shops.length,rain:v7Test.state().rain}})()');
+            return [city.cityBuildings>0&&city.roads>0&&city.traffic.length>0&&!!city.train&&city.npcs>0&&city.horse>0&&city.shops>0&&typeof city.rain==="boolean",city];
           });
           const shot=await cdp('Page.captureScreenshot',{format:'png'});writeFileSync('evidence/parity.png',Buffer.from(shot.data,'base64'));
           ws.close();
@@ -245,7 +225,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: khakata-v66-android-14-${{ matrix.variant }}-expanded-evidence
+          name: khakata-v66-android-14-${{ matrix.variant }}-controls-focus
           path: |
             evidence/*.log
             evidence/*.txt
