@@ -3,6 +3,8 @@ package in.khakata.game;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.res.AssetFileDescriptor;
+import android.content.DialogInterface;
+import android.webkit.ValueCallback;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -112,19 +114,23 @@ public final class GameActivity extends Activity {
         TextView label=new TextView(this);label.setText("KHAKATA\n\n"+reason);
         label.setTextColor(Color.WHITE);label.setTextSize(18);label.setGravity(android.view.Gravity.CENTER);
         box.addView(label);Button button=new Button(this);button.setText("Retry in Mobile Safe");box.addView(button);
-        button.setOnClickListener(v->{if(WebView.getCurrentWebViewPackage()!=null)launch(true);});
+        button.setOnClickListener(new View.OnClickListener(){
+            @Override public void onClick(View v){if(WebView.getCurrentWebViewPackage()!=null)launch(true);}
+        });
         root.addView(box,new FrameLayout.LayoutParams(-1,-1));
     }
 
     @Override public void onBackPressed(){
         if(web!=null&&gameActive){
-            web.evaluateJavascript("(function(){if(!window.ready)return false;document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true;})()", value->{
-                if(!"true".equals(value)&&!isFinishing())confirmExit();
+            web.evaluateJavascript("(function(){if(!window.ready)return false;document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return true;})()", new ValueCallback<String>(){
+                @Override public void onReceiveValue(String value){if(!"true".equals(value)&&!isFinishing())confirmExit();}
             });
         }else confirmExit();
     }
     private void confirmExit(){new AlertDialog.Builder(this).setTitle("Exit KHAKATA?")
-        .setNegativeButton("Keep playing",null).setPositiveButton("Exit",(d,w)->finish()).show();}
+        .setNegativeButton("Keep playing",null).setPositiveButton("Exit",new DialogInterface.OnClickListener(){
+            @Override public void onClick(DialogInterface d,int w){finish();}
+        }).show();}
     @Override protected void onPause(){if(web!=null){web.onPause();web.pauseTimers();}super.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null){web.resumeTimers();web.onResume();}immersive();}
     @Override protected void onDestroy(){destroyView();super.onDestroy();}
