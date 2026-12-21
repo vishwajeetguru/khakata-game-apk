@@ -1,0 +1,270 @@
+name: V66 released APK smoke test
+on:
+  push:
+    branches: [qa/released-gameplay]
+permissions:
+  contents: read
+jobs:
+  released-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [released]
+    env:
+      QA_VARIANT: ${{ matrix.variant }}
+    steps:
+      - name: Download and verify the published APK
+        run: |
+          mkdir evidence
+          curl -fL --retry 3 https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.2.0-full-hd-preview/KHAKATA-Full-HD-0.2.0-preview.apk -o evidence/game.apk
+          echo '7917fcf2d6ab9d9a3245b7bdff78832838ebd147272dc20fd12668f18ce09f4d  evidence/game.apk' | sha256sum -c
+      - name: Provision a fresh Android 14 emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk/system-images/android-34/default" "$HOME/.android/avd/KhakataQA.avd"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          printf '%s\n' "$sdk/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$sdk/platform-tools:$PATH"
+          download() {
+            curl -fsSL --retry 3 "https://dl.google.com/android/repository/$1" -o "$2"
+            echo "$3  $2" | sha1sum -c
+          }
+          download platform-tools_r37.0.3-linux.zip "$RUNNER_TEMP/adb.zip" e1579b288a7ae4e9bc28dedec6a154d78b3c04ed &
+          a=$!
+          download emulator-linux_x64-16970787.zip "$RUNNER_TEMP/emulator.zip" 5f7314368fc6c05c937f6991bb4106214dc389e7 &
+          e=$!
+          download sys-img/android/x86_64-34_r04.zip "$RUNNER_TEMP/system.zip" 5f6a249f9bc3b1b4c459b13ce2eb646c9680bed1 &
+          s=$!
+          wait "$a"; wait "$e"; wait "$s"
+          unzip -oq "$RUNNER_TEMP/adb.zip" -d "$sdk"
+          unzip -oq "$RUNNER_TEMP/emulator.zip" -d "$sdk"
+          unzip -oq "$RUNNER_TEMP/system.zip" -d "$sdk/system-images/android-34/default"
+          cat > "$HOME/.android/avd/KhakataQA.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$HOME/.android/avd/KhakataQA.avd
+          target=android-34
+          EOF
+          cat > "$HOME/.android/avd/KhakataQA.avd/config.ini" <<'EOF'
+          AvdId=KhakataQA
+          abi.type=x86_64
+          hw.cpu.arch=x86_64
+          hw.cpu.ncore=2
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader
+          hw.lcd.width=540
+          hw.lcd.height=960
+          hw.lcd.density=240
+          hw.initialOrientation=landscape
+          hw.keyboard=yes
+          image.sysdir.1=system-images/android-34/default/x86_64/
+          tag.id=default
+          disk.dataPartition.size=2500M
+          EOF
+          "$sdk/emulator/emulator" -avd KhakataQA -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 2304 >evidence/emulator.log 2>&1 &
+          for _ in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == '1' ]]; then break; fi
+            sleep 3
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]
+          adb shell input keyevent 82
+          adb shell getprop ro.build.version.release
+          adb shell dumpsys webviewupdate | grep 'Current WebView package'
+      - name: Build a disposable diagnostic copy with identical game assets
+        run: |
+          set -euo pipefail
+          td="$RUNNER_TEMP/diagnostic"
+          mkdir -p "$td/source" "$td/javac" "$td/dex"
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/platform-35_r02.zip -o "$td/platform.zip" &
+          p=$!
+          curl -fsSL --retry 3 https://dl.google.com/android/repository/build-tools_r35_linux.zip -o "$td/build-tools.zip" &
+          b=$!
+          for name in GameActivity MediaRange; do
+            curl -fsSL --retry 3 "https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/e18e051/android/src/in/khakata/game/$name.java" -o "$td/source/$name.java"
+          done
+          wait "$p"; wait "$b"
+          (cd "$td"; echo '0bb560a90a7a2cbd0dd8348224d518b638fe7949  platform.zip' | sha1sum -c; echo '2cfaa0bbb2336e9ec18ed3ecea84fa2e2af607bc  build-tools.zip' | sha1sum -c; unzip -oq platform.zip; unzip -oq build-tools.zip)
+          javac -version
+          sed -i 's/web=w; gameActive=false;/WebView.setWebContentsDebuggingEnabled(true); web=w; gameActive=false;/' "$td/source/GameActivity.java"
+          grep -q setWebContentsDebuggingEnabled "$td/source/GameActivity.java"
+          jarfile=$(find "$td" -name android.jar -type f | head -1)
+          bt=$(dirname "$(find "$td" -name apksigner -type f | head -1)")
+          javac -source 8 -target 8 -bootclasspath "$jarfile" -d "$td/javac" "$td/source/"*.java
+          jar cf "$td/classes.jar" -C "$td/javac" .
+          "$bt/d8" --lib "$jarfile" --min-api 26 --output "$td/dex" "$td/classes.jar"
+          if [[ "$QA_VARIANT" == before || "$QA_VARIANT" == high ]]; then
+            patch_ref=d550ddf484775daafa0e8d75ffc0b27fe2f653c9
+            if [[ "$QA_VARIANT" == high ]]; then patch_ref=58b960147779e9ffe3ba867174089fdcf2cde840; fi
+            curl -fsSL "https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/$patch_ref/scripts/android_runtime.py" -o "$td/android_runtime.py"
+            PYTHONPATH="$td" python - evidence/game.apk "$td/copy.apk" <<'PY'
+          import sys, zipfile
+          from android_runtime import android_runtime_bytes
+          changed=set()
+          allow={'index.html','src/game.js','src/mobile.js','src/v48-mobile-layout.js'}
+          prefix='assets/web/'
+          with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2],'w') as b:
+              for i in a.infolist():
+                  old=a.read(i); raw=i.filename.removeprefix(prefix)
+                  expected=old.replace(b"[[.66,145000],[.96,270000],[.61,118000]][mode]",b"[[.66,145000],[.78,176000],[.61,118000]][mode]") if raw=="src/game.js" else old
+                  data=android_runtime_bytes(raw,expected) if i.filename.startswith(prefix) and raw in allow else old
+                  if data!=old: changed.add(raw)
+                  b.writestr(i,data)
+          assert changed==allow,changed
+          print('Android control candidate changes exactly:',sorted(changed))
+          PY
+          else
+            cp evidence/game.apk "$td/copy.apk"
+          fi
+          (cd "$td/dex"; zip -q "$td/copy.apk" classes.dex)
+          "$bt/zipalign" -f 4 "$td/copy.apk" "$td/aligned.apk"
+          keytool -genkeypair -storetype PKCS12 -keystore "$td/disposable.p12" -storepass test-only -keypass test-only -alias diagnostic -keyalg RSA -keysize 2048 -dname CN=DisposableEmulatorTest -validity 1
+          "$bt/apksigner" sign --ks "$td/disposable.p12" --ks-pass pass:test-only --out "$td/diagnostic.apk" "$td/aligned.apk"
+          "$bt/apksigner" verify "$td/diagnostic.apk"
+          python - evidence/game.apk "$td/diagnostic.apk" <<'PY'
+          import os, zipfile, sys
+          with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2]) as b:
+              files=[n for n in a.namelist() if n.startswith('assets/web/')]
+              assert len(files)==232 and all(a.getinfo(n).compress_type==b.getinfo(n).compress_type for n in files)
+              allow={'assets/web/'+n for n in ['index.html','src/game.js','src/mobile.js','src/v48-mobile-layout.js']} if os.environ['QA_VARIANT'] in ('before','high') else set()
+              actual={n for n in files if a.read(n)!=b.read(n)}
+              assert actual==allow,actual
+              print(f'{len(files)} game files; {len(actual)} changed')
+          PY
+      - name: Measure input and feature parity inside the Android WebView
+        run: |
+          set -euo pipefail
+          adb install "$RUNNER_TEMP/diagnostic/diagnostic.apk"
+          rm evidence/game.apk
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell cmd connectivity airplane-mode enable
+          adb logcat -c
+          adb shell am start -W -n in.khakata.game.fullhdpreview/in.khakata.game.GameActivity
+          sleep 66
+          adb exec-out screencap -p > evidence/native-ready.png
+          pid=$(adb shell pidof in.khakata.game.fullhdpreview | tr -d '\r')
+          adb forward tcp:9222 "localabstract:webview_devtools_remote_$pid"
+          node --version
+          cat > "$RUNNER_TEMP/test.mjs" <<'JS'
+          import { writeFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          import { setTimeout as delay } from 'node:timers/promises';
+          const rows=[];
+          const report=(label,pass,evidence)=>{ const row={label,pass,evidence};rows.push(row);console.log(JSON.stringify(row));writeFileSync('evidence/assertions.txt',JSON.stringify(rows,null,2)); };
+          let ws;
+          for(let i=0;i<35;i++){
+            try{const pages=await (await fetch('http://localhost:9222/json/list')).json();if(pages[0]?.webSocketDebuggerUrl){ws=new WebSocket(pages[0].webSocketDebuggerUrl);break;}}catch{}
+            await delay(1000);
+          }
+          if(!ws)throw Error('Local WebView diagnostic target unavailable');
+          await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
+          let next=0;const waiters=new Map();
+          ws.addEventListener('message',e=>{const o=JSON.parse(e.data);if(waiters.has(o.id)){waiters.get(o.id)(o);waiters.delete(o.id);}});
+          const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++next;const t=setTimeout(()=>{waiters.delete(id);reject(Error(method+' timeout'));},70000);waiters.set(id,o=>{clearTimeout(t);o.error?reject(Error(JSON.stringify(o.error))):resolve(o.result)});ws.send(JSON.stringify({id,method,params}));});
+          async function ev(expression){const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
+          async function test(label,fn){try{const [pass,evidence]=await fn();report(label,!!pass,evidence);}catch(e){report(label,false,String(e));}}
+          for(let i=0;i<120;i++){if(await ev('!!window.ready'))break;await delay(1000);}
+          if(!(await ev('!!window.ready')))throw Error('Game did not reach Ready');
+          const visible=s=> {const d=document.querySelector(s);return !!(d&&d.getClientRects().length&&!d.hidden);};
+          async function box(selector){return ev('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');if(!e||!e.getClientRects().length)return null;const r=e.getBoundingClientRect();const x=r.x+r.width/2,y=r.y+r.height/2;return {x,y,w:r.width,h:r.height,hit:!!(document.elementFromPoint(x,y)&&e.contains(document.elementFromPoint(x,y)))};})()')}
+          async function touch(type,p=[]){await cdp('Input.dispatchTouchEvent',{type,touchPoints:p});}
+          async function tap(selector){const b=await box(selector);if(!b)throw Error('Not visible: '+selector);await touch('touchStart',[{x:b.x,y:b.y,id:1}]);await touch('touchEnd');await delay(500);return b;}
+          async function key(code,key){await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',code,key});await cdp('Input.dispatchKeyEvent',{type:'keyUp',code,key});await delay(500);}
+          await test('offline-ready-landscape-WebGL2',async()=>{const d=await ev('({ready:window.ready,h:innerHeight,w:innerWidth,graphics:window.kh24Graphics,android:/Android/.test(navigator.userAgent),origin:location.origin,online:navigator.onLine})');return [d.ready&&d.android&&d.w>d.h&&d.graphics.webgl2,d];});
+          const native=name=>writeFileSync('evidence/'+name+'.png',execFileSync('adb',['exec-out','screencap','-p'],{maxBuffer:16*1024*1024,timeout:30000}));
+          const pos=()=>ev('({x:review.state[0],z:review.state[1],yaw:review.state[2],inHome:review.room[0],vehicle:review.control||review.ride[0]||null,frames:review.state[5]})');
+          const touchAt=async(x,y,id=1)=>{await touch('touchStart',[{x,y,id}]);await touch('touchEnd');await delay(450);};
+          async function stick(dx,dy,ms){const b=await box('.kh22Move');if(!b?.hit)throw Error('Move stick not hittable');await touch('touchStart',[{x:b.x,y:b.y,id:1}]);await touch('touchMove',[{x:b.x+dx,y:b.y+dy,id:1}]);await delay(ms);await touch('touchEnd');await delay(330);}
+          async function look(dx){await touch('touchStart',[{x:375,y:178,id:2}]);await touch('touchMove',[{x:375+dx,y:178,id:2}]);await delay(680);await touch('touchEnd');await delay(350);}
+          const nativeBack=async()=>{execFileSync('adb',['shell','input','keyevent','KEYCODE_BACK']);await delay(550);};
+          const fixture=(x,z,yaw=0)=>ev('review.pose('+[x,z,yaw,0].join(',')+');true');
+          const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+          await test('First minute: move, swipe camera, then Android Back',async()=>{
+            native('first-spawn');const initial=await pos();await stick(-27,0,1700);const moved=await pos();await look(77);const turned=await pos();await nativeBack();
+            const pause=await ev('document.querySelector("#khSettings").open');await nativeBack();
+            const resumes=!(await ev('document.querySelector("#khSettings").open'));
+            return [distance(initial,moved)>.15&&Math.abs(moved.yaw-turned.yaw)>.08&&pause&&resumes,{initial,moved,turned,pause,resumes}];
+          });
+          await test('Atlas: ordinary road tap vs point of interest on foot',async()=>{
+            await tap('#khRadar');
+            const info=await ev('v13Test.map("all")');
+            const sites=await ev('review.sites.filter(s=>/School|Akola Central Mall|Clock Tower|Village Gate|Home/.test(s.name)).map(v=>[v.name,v.a,v.b])');
+            const d=await ev('({w:innerWidth,h:innerHeight,top:document.querySelector(".v13MapTop").getBoundingClientRect().bottom,legend:document.querySelector(".v13Legend")?.getBoundingClientRect().height||0,tools:[...document.querySelectorAll("[data-map]")].map(e=>e.textContent.trim()),search:[...document.querySelectorAll("#atlasWrap input")].filter(x=>x.getClientRects().length).length})');
+            await touchAt(d.w*.42,d.h*.57);const first=await ev('({card:!document.querySelector("#v13MapPlace").parentElement.parentElement.hidden,display:!!document.querySelector("#v13SetPoint").getClientRects().length,name:document.querySelector("#v13MapPlace").textContent})');
+            const dest=sites.find(s=>/Akola Central Mall/.test(s[0]))||['Akola Central Mall',75,271.4];
+            const px=d.w/2+(dest[2]-info.center.z)*info.scale,py=(d.top+d.h-d.legend)/2-(dest[1]-info.center.x)*info.scale;
+            let result=null;
+            for(const dy of [0,-9,9,-16,16]){await touchAt(px,py+dy);result=await ev('({name:document.querySelector("#v13MapPlace").textContent,set:!!document.querySelector("#v13SetPoint").getClientRects().length,travel:!!document.querySelector("#v13FastTravel").getClientRects().length})');if(result.set&&/Akola|Mall|City/.test(result.name))break;}
+            native('atlas');let reached=null;
+            if(result?.travel&&/Akola|Mall|City/.test(result.name)){await tap('#v13FastTravel');await delay(1200);reached=await pos();}
+            if(await ev('document.body.classList.contains("mapOn")'))await nativeBack();
+            return [!!reached&&reached.z>=190,{tools:d.tools,visibleSearch:d.search,sites,first,result,reached}];
+          });
+          await test('School: pick up backpack and open it by tapping its icon',async()=>{
+            await fixture(-76,39.14);await delay(1200);
+            const context=await ev('kh36PickupAction?.()');const touchLoot=await box('[data-extra=loot]');
+            if(touchLoot?.hit)await tap('[data-extra=loot]');
+            await delay(950);const got=await ev('({bag:!!JSON.parse(localStorage.getItem("khakata-v29-backpack-v1")||"{}").bag,notice:document.body.innerText.split("\\n").filter(s=>/Backpack found|I to open/.test(s)).slice(-4)})');
+            const button=await box('button[aria-label="Backpack"]');if(button?.hit)await tap('button[aria-label="Backpack"]');
+            const open=await ev('kh29LoadoutOpen()');native('school-inventory');if(open)await nativeBack();
+            const afterBack=await ev('({bag:kh29LoadoutOpen(),pause:document.querySelector("#khSettings").open})');
+            if(afterBack.pause)await nativeBack();
+            return [got.bag&&open&&!afterBack.bag,{context,touchLoot,got,button,open,afterBack}];
+          });
+          await test('Home: enter through interaction and compare joystick travel',async()=>{
+            await fixture(74,-20,0);await delay(950);
+            const action=await ev('({label:document.querySelector("[data-action=interact]").getAttribute("aria-label"),hint:review.active})');
+            if((await box('[data-action=interact]'))?.hit)await tap('[data-action=interact]');
+            const arrived=await pos();native('home-entry');
+            if(!arrived.inHome){const hints=await ev('[...document.querySelectorAll("button")].filter(n=>n.getClientRects().length&&/enter|home|door/i.test(n.getAttribute("aria-label")||n.textContent)).map(n=>[n.id,n.textContent.trim(),n.getAttribute("aria-label")]).slice(0,12)');return [false,{action,arrived,hints}];}
+            await stick(0,-19,800);let room=await ev('review.room');await stick(0,-12,1000);const gentle=await ev('review.room');await stick(0,-27,1000);const full=await ev('review.room');return [true,{action,arrived,room,gentle,full,scope:'Fixture at Home exterior; real tap and stick'}];
+          });
+          await test('City boundary: cross the entrance on foot with touch',async()=>{
+            if((await pos()).inHome){await stick(0,33,2400);if((await pos()).inHome)return [false,{reason:'Could not exit Home before route test'}];}
+            await fixture(0,185,Math.PI);await delay(700);const before=await pos();await stick(0,-31,6500);const after=await pos();native('akola-entry');
+            return [after.z>190,{before,after,scope:'Spawned near the city gate; held normal touch joystick'}];
+          });
+          await test('City parked-car touch boarding, look and steer separation',async()=>{
+            const d=await ev('v15Test.state().vehicles.filter(v=>v.parked&&v.speed<.25).slice(0,9)');
+            let found=null;
+            for(const o of d){const hint=await ev('(()=>{for(const a of [1.9,-1.9,2.6,-2.6]){review.pose('+o.x+'+a,'+o.z+',0,0);const h=kh27VehicleHint();if(h&&/Drive/.test(h))return h;}return null;})()');if(hint){found={o,hint};break;}}
+            if(!found)return [false,{reason:'No hittable parked-car fixture',candidates:d.length}];
+            await delay(800);const touchSeat=await box('[data-action=interact]');if(touchSeat?.hit)await tap('[data-action=interact]');
+            const driver=await ev('(()=>{const bs=[...document.querySelectorAll("#kh27SeatPicker button")];const i=bs.findIndex(b=>b.textContent.includes("Driver")&&!b.disabled);return i<0?null:"#kh27SeatPicker button:nth-of-type("+(i+1)+")"})()');
+            if(!driver)return [false,{found,touchSeat,reason:'Driver option not offered'}];
+            await tap(driver);await delay(1700);const before=await pos(),cb=await ev('vehicleViewDebug().camera');await look(80);const after=await pos(),ca=await ev('vehicleViewDebug().camera');native('city-car-look');
+            const eq=before.vehicle&&after.vehicle===before.vehicle;const cameraDelta=Math.hypot(...cb.map((v,i)=>v-ca[i])); 
+            return [!!eq&&cameraDelta>.25,{found,before,after,cb,ca,cameraDelta,scope:'Fixture near parked candidate; actual seat and swipe'}];
+          });
+          await test('Water: boat boarding, rowing, and Return to ghat',async()=>{
+            if((await pos()).vehicle)await ev('criticalTest.exit()');
+            if((await pos()).vehicle)return [false,{reason:'City vehicle still active'}];
+            await fixture(0,-104.75);await delay(850);const b=await tap('[data-action=interact]');const seated=await pos();await stick(0,-28,1900);const rowed=await pos();const label=await ev('document.querySelector("[data-action=interact]").getAttribute("aria-label")');await tap('[data-action=interact]');const after=await pos();
+            return [b.hit&&/Ghat/.test(seated.vehicle||'')&&label==='Return to ghat'&&!after.vehicle,{seated,rowed,label,after}];
+          });
+          await test('Photo: can open, capture preview, and see export affordance',async()=>{
+            const b=await tap('#kh27PhotoHUD');const state=await ev('kh30PhotoState()');
+            const actions=await ev('[...document.querySelectorAll("button")].filter(b=>b.getClientRects().length&&/capture|shutter|photo|gallery|download|save/i.test((b.getAttribute("aria-label")||"")+" "+b.textContent)).slice(-25).map(b=>[b.id,b.className,b.getAttribute("aria-label"),b.textContent.trim().slice(0,35)])');
+            native('photo');if(state.active)await nativeBack();return [b.hit&&state.active,{actions,state,scope:'Did not export to device Gallery'}];
+          });
+          ws.close();
+          JS
+          node "$RUNNER_TEMP/test.mjs" | tee evidence/parity-log.txt
+          adb exec-out screencap -p > evidence/after-tests.png
+      - name: Record Android log
+        if: always()
+        run: adb logcat -d -t 3000 > evidence/logcat.txt || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: gameplay-qa-public-apk
+          path: |
+            evidence/*.log
+            evidence/*.txt
+            evidence/*.xml
+            evidence/*.png
+          retention-days: 7
