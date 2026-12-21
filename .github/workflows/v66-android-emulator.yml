@@ -7,7 +7,13 @@ permissions:
 jobs:
   released-apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, controls]
+    env:
+      QA_VARIANT: ${{ matrix.variant }}
     steps:
       - name: Download and verify the published APK
         run: |
@@ -90,18 +96,40 @@ jobs:
           javac -source 8 -target 8 -bootclasspath "$jarfile" -d "$td/javac" "$td/source/"*.java
           jar cf "$td/classes.jar" -C "$td/javac" .
           "$bt/d8" --lib "$jarfile" --min-api 26 --output "$td/dex" "$td/classes.jar"
-          cp evidence/game.apk "$td/copy.apk"
+          if [[ "$QA_VARIANT" == controls ]]; then
+            curl -fsSL 'https://raw.githubusercontent.com/vishwajeetguru/khakata-game-apk/a77c8a1efb65d91e8cf0648a6269501210866274/scripts/android_runtime.py' -o "$td/android_runtime.py"
+            PYTHONPATH="$td" python - evidence/game.apk "$td/copy.apk" <<'PY'
+          import sys, zipfile
+          from android_runtime import android_runtime_bytes
+          changed=set()
+          allow={'index.html','src/mobile.js','src/v48-mobile-layout.js'}
+          prefix='assets/web/'
+          with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2],'w') as b:
+              for i in a.infolist():
+                  old=a.read(i); raw=i.filename.removeprefix(prefix)
+                  data=android_runtime_bytes(raw,old) if i.filename.startswith(prefix) and raw in allow else old
+                  if data!=old: changed.add(raw)
+                  b.writestr(i,data)
+          assert changed==allow,changed
+          print('Android control candidate changes exactly:',sorted(changed))
+          PY
+          else
+            cp evidence/game.apk "$td/copy.apk"
+          fi
           (cd "$td/dex"; zip -q "$td/copy.apk" classes.dex)
           "$bt/zipalign" -f 4 "$td/copy.apk" "$td/aligned.apk"
           keytool -genkeypair -storetype PKCS12 -keystore "$td/disposable.p12" -storepass test-only -keypass test-only -alias diagnostic -keyalg RSA -keysize 2048 -dname CN=DisposableEmulatorTest -validity 1
           "$bt/apksigner" sign --ks "$td/disposable.p12" --ks-pass pass:test-only --out "$td/diagnostic.apk" "$td/aligned.apk"
           "$bt/apksigner" verify "$td/diagnostic.apk"
           python - evidence/game.apk "$td/diagnostic.apk" <<'PY'
-          import zipfile, sys
+          import os, zipfile, sys
           with zipfile.ZipFile(sys.argv[1]) as a, zipfile.ZipFile(sys.argv[2]) as b:
               files=[n for n in a.namelist() if n.startswith('assets/web/')]
-              assert len(files)==232 and all(a.read(n)==b.read(n) and a.getinfo(n).compress_type==b.getinfo(n).compress_type for n in files)
-              print(f'{len(files)} identical game files in diagnostic clone')
+              assert len(files)==232 and all(a.getinfo(n).compress_type==b.getinfo(n).compress_type for n in files)
+              allow={'assets/web/'+n for n in ['index.html','src/mobile.js','src/v48-mobile-layout.js']} if os.environ['QA_VARIANT']=='controls' else set()
+              actual={n for n in files if a.read(n)!=b.read(n)}
+              assert actual==allow,actual
+              print(f'{len(files)} game files; {len(actual)} changed')
           PY
       - name: Measure input and feature parity inside the Android WebView
         run: |
@@ -113,6 +141,8 @@ jobs:
           adb shell cmd connectivity airplane-mode enable
           adb logcat -c
           adb shell am start -W -n in.khakata.game/.GameActivity
+          sleep 66
+          adb exec-out screencap -p > evidence/native-ready.png
           pid=$(adb shell pidof in.khakata.game | tr -d '\r')
           adb forward tcp:9222 "localabstract:webview_devtools_remote_$pid"
           node --version
@@ -130,7 +160,7 @@ jobs:
           await new Promise((resolve,reject)=>{ws.addEventListener('open',resolve,{once:true});ws.addEventListener('error',reject,{once:true});});
           let next=0;const waiters=new Map();
           ws.addEventListener('message',e=>{const o=JSON.parse(e.data);if(waiters.has(o.id)){waiters.get(o.id)(o);waiters.delete(o.id);}});
-          const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++next;const t=setTimeout(()=>{waiters.delete(id);reject(Error(method+' timeout'));},16000);waiters.set(id,o=>{clearTimeout(t);o.error?reject(Error(JSON.stringify(o.error))):resolve(o.result)});ws.send(JSON.stringify({id,method,params}));});
+          const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++next;const t=setTimeout(()=>{waiters.delete(id);reject(Error(method+' timeout'));},55000);waiters.set(id,o=>{clearTimeout(t);o.error?reject(Error(JSON.stringify(o.error))):resolve(o.result)});ws.send(JSON.stringify({id,method,params}));});
           async function ev(expression){const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;}
           async function test(label,fn){try{const [pass,evidence]=await fn();report(label,!!pass,evidence);}catch(e){report(label,false,String(e));}}
           for(let i=0;i<120;i++){if(await ev('!!window.ready'))break;await delay(1000);}
@@ -145,8 +175,9 @@ jobs:
           await test('Move touch then release',async()=>{const s=await box('.kh22Move');const a=await ev('playerDebug().position');await touch('touchStart',[{x:s.x,y:s.y,id:1}]);await touch('touchMove',[{x:s.x-s.w*.29,y:s.y,id:1}]);await delay(1700);const during=await ev('({...KHMobile.axes})');await touch('touchEnd');await delay(500);const after=await ev('({pos:playerDebug().position,axes:{...KHMobile.axes}})');return [during.active&&!after.axes.active&&Math.hypot(a[0]-after.pos[0],a[2]-after.pos[2])>.25,{a,during,after}];});
           await test('Look touch then cancel',async()=>{const s=await box('.kh22Look');const a=await ev('playerDebug().camera');await touch('touchStart',[{x:s.x,y:s.y,id:1}]);await touch('touchMove',[{x:s.x+s.w*.29,y:s.y,id:1}]);await delay(1000);await touch('touchCancel');await delay(500);const after=await ev('({cam:playerDebug().camera,knob:document.querySelector(".kh22Look .kh22Knob").style.getPropertyValue("--kx")})');return [!after.knob&&Math.hypot(...a.map((v,i)=>v-after.cam[i]))>.15,{a,after}];});
           await test('Move+Look simultaneous touch release',async()=>{const m=await box('.kh22Move'),l=await box('.kh22Look');await touch('touchStart',[{x:m.x,y:m.y,id:1},{x:l.x,y:l.y,id:2}]);await touch('touchMove',[{x:m.x-m.w*.25,y:m.y,id:1},{x:l.x+l.w*.25,y:l.y,id:2}]);await delay(1200);const live=await ev('({axes:{...KHMobile.axes},knob:document.querySelector(".kh22Look .kh22Knob").style.getPropertyValue("--kx")})');await touch('touchEnd');await delay(300);const released=await ev('({axes:{...KHMobile.axes},knob:document.querySelector(".kh22Look .kh22Knob").style.getPropertyValue("--kx")})');return [live.axes.active&&!!live.knob&&!released.axes.active&&!released.knob,{live,released}];});
+          await test('Face View and Dismiss do not overlap',async()=>{const face=await box('#kh44FaceView'),d=await box('#kh54EagleCall');const clear=face&&d&&(Math.abs(face.x-d.x)>=(face.w+d.w)/2||Math.abs(face.y-d.y)>=(face.h+d.h)/2);return [clear,{face,dismiss:d}];});
           await test('Minimap touch opens full atlas',async()=>{const b=await tap('#khRadar');const open=await ev('document.body.classList.contains("mapOn")');if(open)await key('Escape','Escape');return [open,b];});
-          await test('Pause Map and close',async()=>{await key('Escape','Escape');const s=await box('.kh21Map');if(!s){const info=await ev('[...document.querySelectorAll("#khSettings button")].filter(e=>e.getClientRects().length).slice(0,10).map(e=>[e.id,e.className,e.textContent.trim()])');await key('Escape','Escape');return [false,info];}await tap('.kh21Map');const open=await ev('document.body.classList.contains("mapOn")');if(open)await key('Escape','Escape');return [open,s];});
+          await test('Pause Map and close',async()=>{await key('Escape','Escape');const s=await box('#v7Map');if(!s){const info=await ev('[...document.querySelectorAll("#khSettings button")].filter(e=>e.getClientRects().length).slice(0,10).map(e=>[e.id,e.className,e.textContent.trim()])');await key('Escape','Escape');return [false,info];}await tap('#v7Map');const open=await ev('document.body.classList.contains("mapOn")');if(open)await key('Escape','Escape');return [open,s];});
           await test('Atlas, search controls and fast travel tabs',async()=>{const d=await ev('(()=>{const r=window.v13Test.map("all");const elements=[...document.querySelectorAll("#atlasWrap button,#atlasWrap input")].filter(e=>e.getClientRects().length).slice(0,18).map(e=>e.textContent.trim()||e.id);return {r,elements}})()');await key('Escape','Escape');return [d.r.hits>0&&d.elements.some(x=>/Fast Travel/i.test(x)),d];});
           await test('Akola assets and connected South Avenue movement',async()=>{const r=await ev('(()=>{const c=v13Test.state();v13Test.at(0,408,Math.PI);return {buildings:c.cityBuildings,roads:c.roads,traffic:c.traffic.length,loc:playerDebug().position}})()');await delay(1500);return [r.buildings>0&&r.roads>0&&r.loc[2]>389.7,r];});
           await test('Vehicle driver path, engine movement and exit (game diagnostic)',async()=>{const d=await ev('(()=>{const car=v13Test.testDrive();const exit=v13Test.exit();return {car,exit}})()');return [!!d.car.vehicle&&!d.exit.controlled,d];});
@@ -163,7 +194,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: khakata-v66-android-14-evidence
+          name: khakata-v66-android-14-${{ matrix.variant }}-evidence
           path: |
             evidence/*.log
             evidence/*.txt
