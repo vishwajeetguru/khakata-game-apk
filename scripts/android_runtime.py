@@ -19,6 +19,32 @@ body.kh48Mobile #khTouch #kh44FaceView[data-kh48-control] {
   min-width:44px;min-height:44px;pointer-events:auto;touch-action:none;
   padding:4px;font-size:10px;line-height:1.1;border-radius:50%;
 }
+
+body.kh48Mobile .kh26Life {display:none!important}
+body.kh48Mobile #khTouch .kh22Action > span,
+body.kh48Mobile #khTouch .kh22Stick > small {display:none}
+body.kh48Mobile #khTouch :is(canvas,button)[data-kh48-control]{pointer-events:auto}
+body.kh48Mobile #khTouch button[data-kh48-control]{
+  min-width:44px;min-height:44px;box-sizing:border-box;display:grid;place-items:center;
+  padding:0;border:1px solid #c1d4d79c;border-radius:50%;color:#eef9fa;
+  background:#122632cb;box-shadow:0 3px 12px #0b172560;
+}
+body.kh48Mobile #khTouch button[data-kh48-control][hidden],
+body.kh48Mobile #khTouch button[data-kh48-control].kh48Off,
+body.kh48Mobile #khTouch:not(.kh22Flight) button[data-air=yes],
+body.kh48Mobile #khTouch.kh22Flight button[data-air=no]{display:none!important}
+body.kh48Mobile #khTouch button[data-kh48-control] svg{width:52%;height:52%;pointer-events:none}
+body.kh48Mobile #khTouch button[data-kh48-control]:focus-visible{outline:2px solid #f3ce84;outline-offset:3px}
+body.kh48Mobile #khTouch button[data-kh48-control]:is(.held,:active,[aria-pressed=true]){background:#3b5966;border-color:#e9c984}
+body.kh48Mobile #khTouch #khRadar[data-kh48-control]{--kh48-d:calc(clamp(58px,20dvh,76px)*var(--kh48-scale));width:var(--kh48-d)!important;height:var(--kh48-d);border:2px solid #d9e3dfb3!important}
+body.kh48Mobile.indoors #khTouch #khRadar[data-kh48-control]{display:none}
+body.kh48Mobile #khTouch [data-kh48-control=brake][aria-label=Jump]{border-color:#f1cd8e;color:#ffe3ad}
+body.kh48Mobile #khTouch [data-kh48-control=fire][aria-label=Punch]{background:#452e29dd;border-color:#ebad88}
+body.kh48Mobile #khTouch [data-kh48-control=aim][aria-label=Block]{background:#203b4bdd;border-color:#abd5e5}
+body.kh48Mobile #khTouch [data-glyph=boxing],
+body.kh48Mobile #khTouch [aria-label=Punch] [data-glyph=standard],
+body.kh48Mobile #khTouch [aria-label=Block] [data-glyph=standard]{display:none}
+body.kh48Mobile #khTouch :is([aria-label=Punch],[aria-label=Block]) [data-glyph=boxing]{display:inline}
 </style>
 """
 
@@ -30,14 +56,49 @@ def android_runtime_bytes(path, data):
             raise ValueError("Android control styles already present")
         return patch(b"<body>", _ANDROID_STYLE + b"<body>", "Android control styles")
     if path == "src/game.js":
-        return patch(b"[[.66,145000],[.78,176000],[.61,118000]][mode]",
+        data = patch(b"[[.66,145000],[.78,176000],[.61,118000]][mode]",
                      b"[[.66,145000],[.96,270000],[.61,118000]][mode]", "High SDR ceiling")
+        data = patch(b"window.KHMobile.install({getKeys:()=>keys,look:",
+                     b"window.KHMobile.install({getKeys:()=>keys,lookSurface:canvas,lookSwipe:(dx,dy)=>kh57Look(dx*.004*v7Sensitivity,dy*.0036*v7Sensitivity),look:", "renderer touch surface")
+        return patch(b"blocked:()=>settings.open||mapOpen||!kh27Picker.hidden||window.kh28WheelOpen?.()||document.body.classList.contains('kh26TakingPhoto')",
+                     b"blocked:()=>settings.open||mapOpen||!kh27Picker.hidden||window.kh28WheelOpen?.()||window.kh29LoadoutOpen?.()||v18PhotoOn||document.body.classList.contains('kh26TakingPhoto')", "modal-owned touch input")
     if path == "src/v48-mobile-layout.js":
-        data = patch(b"wheel:['Emotes',28,73,0],eagleCall:",
-                     b"wheel:['Emotes',28,73,0],faceView:['Face view',31,22,1],eagleCall:",
-                     "customizable Face View position")
-        return patch(b"'wheel','eagleCall','talk'", b"'wheel','faceView','eagleCall','talk'",
-                     "Face View in on-foot layout editor")
+        data = patch(b"""  move:['Move',11,79,1],look:['Look',91,82,1],run:['Run / boost',20,56,1],
+  brake:['Jump / brake',73,81,1],fire:['Punch / use',91,49,1],aim:['Block / aim',81,49,1],
+  interact:['Interact / vehicle seat',71,48,1],loot:['Pick up',62,48,1],reload:['Reload',81,66,1],
+  wheel:['Emotes',28,73,0],eagleCall:['Eagle whistle',12,40,1],talk:""",
+            b"""  move:['Move',12,80,1],run:['Run / boost',23,64,1],
+  brake:['Jump / brake',91,83,1],fire:['Punch / use',92,57,1],aim:['Block / aim',80,69,1],
+  interact:['Interact / vehicle seat',78,46,1],loot:['Pick up',67,65,1],reload:['Reload',77,87,1],
+  wheel:['Actions',30,42,1],faceView:['Face view',20,42,1],eagleCall:['Eagle whistle',10,42,1],
+  mapHud:['Map',93,15,1],photoHud:['Photo',73,13,1],settingsHud:['Settings',83,13,1],eagleHud:['Eagle view',63,13,1],talk:""", "Android HUD layout")
+        data = patch(b"  horn:['Horn',81,51,1],boost:['Fly faster',21,57,1],up:['Fly up',91,49,1],down:['Fly down',81,49,1]",
+                     b"  horn:['Horn',91,57,1],boost:['Fly faster',23,64,1],up:['Fly up',92,57,1],down:['Fly down',91,83,1]", "ride and eagle HUD layout")
+        data = patch(b"const storageKey='kh48MobileLayout-1';",
+                     b"""const storageKey='kh49AndroidLayout-1';
+ const previousDefaults={move:[11,79,1],run:[20,56,1],brake:[73,81,1],fire:[91,49,1],aim:[81,49,1],
+  interact:[71,48,1],loot:[62,48,1],reload:[81,66,1],wheel:[28,73,0],faceView:[31,22,1],
+  eagleCall:[12,40,1],horn:[81,51,1],boost:[21,57,1],up:[91,49,1],down:[81,49,1]};
+ function migrate(previous){
+  if(!previous||typeof previous!=='object')return null;
+  const custom={};
+  for(const [id,entry] of Object.entries(previous)){
+   if(!presets[id]||!entry||typeof entry!=='object')continue;
+   const v={...entry}, old=previousDefaults[id];
+   if(old){if(v.x===old[0])delete v.x;if(v.y===old[1])delete v.y;if(v.shown===!!old[2])delete v.shown;}
+   custom[id]=v;
+  }
+  return custom;
+ }""", "Android layout version and saved customizations")
+        data = patch(b"raw=JSON.parse(localStorage.getItem(storageKey)||'null');",
+                     b"raw=JSON.parse(localStorage.getItem(storageKey)||'null')||migrate(JSON.parse(localStorage.getItem('kh48MobileLayout-1')||'null'));", "Android layout migration")
+        data = patch(b"const nodes={move:root.querySelector('.kh22Move'),look:root.querySelector('.kh22Look')};",
+                     b"const nodes={move:root.querySelector('.kh22Move')};", "single stick editor")
+        data = patch(b"""const modes={foot:['move','look','run','brake','fire','aim','interact','loot','reload','wheel','eagleCall','talk','shoulder','center','gear','camera','drive','ride','passenger'],ride:['move','look','run','brake','interact','horn','camera'],flight:['move','look','boost','up','down']};""",
+                     b"""const shared=['mapHud','photoHud','settingsHud','eagleHud'];
+  const modes={foot:['move','run','brake','fire','aim','interact','loot','reload','wheel','faceView','eagleCall','talk','shoulder','center','gear','camera','drive','ride','passenger',...shared],ride:['move','run','brake','interact','horn','camera',...shared],flight:['move','boost','up','down',...shared]};""", "editable controls per player mode")
+        return patch(b"Vehicle, item and flying buttons appear only when relevant.",
+                     b"Swipe empty screen space on the right to look. Vehicle, item and flying buttons appear only when relevant.", "camera gesture hint")
     if path == "src/mobile.js":
         data = patch(b"""     function end(e){if(id===null||e&&e.pointerId!==id)return;const active=id;id=null;if(el.hasPointerCapture(active))el.releasePointerCapture(active);knob.style.removeProperty('--kx');knob.style.removeProperty('--ky');if(aim)look=[0,0];else{Object.assign(axes,{active:false,front:0,side:0});for(const k of movement)api.getKeys()[k]=false;}}
      el.onpointerdown=e=>{if(e.button!==0||id!==null)return;e.preventDefault();id=e.pointerId;el.setPointerCapture(id);move(e)};
@@ -61,8 +122,46 @@ def android_runtime_bytes(path, data):
      resets.push(()=>end());""", "pointer-specific input cleanup")
         data = patch(b"window.KHMobile.releaseControls=clear;window.KHMobileLayout?.mount(root);",
                      b"""const face=document.getElementById('kh44FaceView');
-   if(face&&window.KHMobileLayout){face.dataset.extra='faceView';root.append(face);}
+   if(face&&window.KHMobileLayout){
+     face.dataset.extra='faceView';face.setAttribute('aria-label','Face view');
+     face.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="11" r="4"/><path d="M8 20c0-3 8-3 8 0M3 8V4h4m10 0h4v4M3 16v4h3m12 0h3v-4"/></svg>';
+     root.append(face);
+   }
+   for(const [id,key] of [['khRadar','mapHud'],['kh27PhotoHUD','photoHud'],['khGear','settingsHud'],['khEagle','eagleHud']]){
+     const control=document.getElementById(id);
+     if(control){control.dataset.extra=key;root.append(control);}
+   }
    window.KHMobile.releaseControls=clear;window.KHMobileLayout?.mount(root);""", "Face View placement")
+        data = patch(b'<div class="kh22Stick kh22Look" aria-label="Camera joystick"><div class="kh22Knob"></div><small>LOOK</small></div>', b'', "remove camera joystick")
+        data = patch(b"stick(root.querySelector('.kh22Move'),false);stick(root.querySelector('.kh22Look'),true);",
+            b"""stick(root.querySelector('.kh22Move'),false);
+   const lookSurface=api.lookSurface;
+   let swipe=null;
+   function releaseSwipe(e){
+     if(!swipe||(e&&e.pointerId!==swipe.id))return;
+     const {id}=swipe;swipe=null;
+     try{if(lookSurface.hasPointerCapture(id))lookSurface.releasePointerCapture(id);}catch{}
+   }
+   resets.push(()=>releaseSwipe());
+   const canLook=()=>!root.hidden&&!document.hidden&&!api.blocked?.()&&!!window.ready;
+   lookSurface.addEventListener('pointerdown',e=>{
+     if(swipe||!canLook()||!['touch','pen'].includes(e.pointerType)||e.button!==0||e.clientX<innerWidth*.38)return;
+     swipe={id:e.pointerId,x:e.clientX,y:e.clientY};
+     e.preventDefault();e.stopImmediatePropagation();
+     try{lookSurface.setPointerCapture(e.pointerId);}catch{}
+   },true);
+   window.addEventListener('pointermove',e=>{
+     if(!swipe||e.pointerId!==swipe.id)return;
+     if(!canLook()){releaseSwipe(e);return;}
+     const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;
+     swipe.x=e.clientX;swipe.y=e.clientY;
+     if(dx||dy){e.preventDefault();e.stopImmediatePropagation();api.lookSwipe(dx,dy);}
+   },{capture:true,passive:false});
+   for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,releaseSwipe,true);""", "right-screen camera gesture")
+        data = patch(b"const wheel=extra('wheel','Emotes'", b"const wheel=extra('wheel','Actions'", "icon-only Actions name")
+        data = patch(b"const aim=extra('aim','Aim','<circle cx=\"12\" cy=\"12\" r=\"7\"/><path d=\"M12 7v10m-5-5h10\"/>'",
+          b"const aim=extra('aim','Aim','<g data-glyph=\"standard\"><circle cx=\"12\" cy=\"12\" r=\"7\"/><path d=\"M12 7v10m-5-5h10\"/></g><path data-glyph=\"boxing\" d=\"M12 2l8 4v5c0 5-4 9-8 11-4-2-8-6-8-11V6z\"/>'", "Block shield icon")
+        data = patch(b'''<path d="M12 2l2.2 6.2 6.5-2.2-3.1 6 4.4 4-6.3.4L12 22l-3.7-5.6-6.3-.4 4.4-4-3.1-6 6.5 2.2z"/>''', b'''<path data-glyph="standard" d="M12 2l2.2 6.2 6.5-2.2-3.1 6 4.4 4-6.3.4L12 22l-3.7-5.6-6.3-.4 4.4-4-3.1-6 6.5 2.2z"/><path data-glyph="boxing" d="M5 13V8a2 2 0 0 1 4 0V6a2 2 0 0 1 4 0v1a2 2 0 0 1 4 0v2a2 2 0 0 1 4 0v4c0 4-2 6-5 7H9c-3-2-5-4-5-7v-1c0-2 4-3 6 0m-1 8v2m7-2v2"/>''', "Punch fist icon")
         return patch(b"window.addEventListener('blur',clear);document.addEventListener",
                      b"window.addEventListener('blur',clear);window.addEventListener('pagehide',clear);document.addEventListener",
                      "page lifecycle cleanup")
