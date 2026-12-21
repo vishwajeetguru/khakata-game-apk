@@ -92,6 +92,17 @@ jobs:
             adb pull /sdcard/khakata-qa.xml "evidence/$name.xml" >/dev/null 2>&1 || true
           }
           snapshot_ui offline-ui
+          adb exec-out screencap -p > evidence/walk-before.png
+          adb shell input swipe 113 422 113 357 3300
+          sleep 2
+          adb exec-out screencap -p > evidence/walk-after.png
+          adb shell input swipe 864 437 928 437 2200
+          sleep 2
+          adb exec-out screencap -p > evidence/camera-after.png
+          adb shell input tap 785 103
+          sleep 5
+          adb exec-out screencap -p > evidence/map-open.png
+          snapshot_ui map-ui
           adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
           adb shell input keyevent KEYCODE_BACK
           sleep 3
@@ -99,11 +110,20 @@ jobs:
           adb shell input keyevent KEYCODE_BACK
           sleep 3
           adb exec-out screencap -p > evidence/back-2.png
+          adb shell input keyevent KEYCODE_BACK
+          sleep 3
+          adb exec-out screencap -p > evidence/back-3.png
           adb shell input keyevent KEYCODE_HOME
           sleep 3
           adb shell am start -W -n in.khakata.game/.GameActivity
           sleep 5
           adb exec-out screencap -p > evidence/resume.png
+          adb shell input tap 659 51
+          sleep 3
+          adb exec-out screencap -p > evidence/settings.png
+          snapshot_ui settings-ui
+          adb shell pidof in.khakata.game
+          adb logcat -b crash -d > evidence/crash.txt
       - name: Record Android log
         if: always()
         run: adb logcat -d -t 3000 > evidence/logcat.txt || true
