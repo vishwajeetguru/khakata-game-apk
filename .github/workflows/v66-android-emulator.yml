@@ -1,0 +1,81 @@
+name: V66 released APK smoke test
+on:
+  push:
+    branches: [qa/v66-android-emulator]
+permissions:
+  contents: read
+jobs:
+  released-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Download and verify the published APK
+        run: |
+          mkdir evidence
+          curl -fL --retry 3 https://github.com/vishwajeetguru/khakata-game-apk/releases/download/v0.1.0-v66-preview/KHAKATA-0.1.0-v66-preview.apk -o evidence/game.apk
+          echo '6f1bae72535338967c5a2276dbdc9d31c2a4010bf671da05b66599547538a4ae  evidence/game.apk' | sha256sum -c
+      - name: Provision a fresh Android 14 emulator
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-34;default;x86_64'
+          echo no | avdmanager create avd --force -n KhakataQA -k 'system-images;android-34;default;x86_64'
+          cat >> "$HOME/.android/avd/KhakataQA.avd/config.ini" <<'EOF'
+          hw.lcd.width=960
+          hw.lcd.height=540
+          hw.lcd.density=240
+          hw.initialOrientation=landscape
+          EOF
+          "$ANDROID_HOME/emulator/emulator" -avd KhakataQA -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2304 >evidence/emulator.log 2>&1 &
+          for _ in {1..100}; do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == '1' ]]; then break; fi
+            sleep 3
+          done
+          [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == '1' ]]
+          adb shell input keyevent 82
+          adb shell getprop ro.build.version.release
+          adb shell dumpsys webviewupdate | grep 'Current WebView package'
+      - name: Install public APK and launch with networking off
+        run: |
+          set -euo pipefail
+          adb install evidence/game.apk
+          rm evidence/game.apk
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell cmd connectivity airplane-mode enable
+          adb shell settings get global airplane_mode_on
+          adb logcat -c
+          adb shell am start -W -n in.khakata.game/.GameActivity
+          for t in 15 30 45 60; do
+            sleep 15
+            adb exec-out screencap -p > "evidence/offline-$t.png"
+          done
+          adb shell pidof in.khakata.game
+          adb shell wm size
+          adb shell uiautomator dump /sdcard/khakata-qa.xml
+          adb pull /sdcard/khakata-qa.xml evidence/offline-ui.xml
+          adb shell input keyevent KEYCODE_BACK
+          sleep 3
+          adb exec-out screencap -p > evidence/back-1.png
+          adb shell input keyevent KEYCODE_BACK
+          sleep 3
+          adb exec-out screencap -p > evidence/back-2.png
+          adb shell input keyevent KEYCODE_HOME
+          sleep 3
+          adb shell am start -W -n in.khakata.game/.GameActivity
+          sleep 5
+          adb exec-out screencap -p > evidence/resume.png
+      - name: Record Android log
+        if: always()
+        run: adb logcat -d -t 3000 > evidence/logcat.txt || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: khakata-v66-android-14-evidence
+          path: |
+            evidence/*.log
+            evidence/*.txt
+            evidence/*.xml
+            evidence/*.png
+          retention-days: 7
