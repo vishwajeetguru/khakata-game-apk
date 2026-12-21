@@ -34,7 +34,7 @@ fi
 keystore=${KHAKATA_KEYSTORE:?Set KHAKATA_KEYSTORE to your Android preview or release keystore path}
 alias=${KHAKATA_KEY_ALIAS:-khakata-preview}
 : "${KHAKATA_KS_PASS:?Set KHAKATA_KS_PASS in the environment}"
-out="$work/KHAKATA-0.1.0-v66-preview.apk"
+out="$work/KHAKATA-Android-0.3.0.apk"
 "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" --ks-pass env:KHAKATA_KS_PASS --out "$out" "$work/aligned.apk"
 "$tools/apksigner" verify --verbose "$out"
 "$tools/zipalign" -c 4 "$out"
