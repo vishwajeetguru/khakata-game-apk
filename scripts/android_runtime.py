@@ -290,9 +290,70 @@ function khAndroidBudget(dt){
             b" atmosphere.khAndroidSurface.value=worldQuality?1:0;",
             b" atmosphere.khAndroidSurface.value=worldQuality?1:0;\n atmosphere.khAndroidNativeDetail.value=khAndroidFhdActive()?1:0;",
             "enable fine terrain detail only in actual Full HD")
-        return patch(
+        data = patch(
           b" let [hz,top,len]=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name]",
           b" const toneSpec=({Cow:[131,168,1.14],Ox:[91,113,1.24],Cat:[548,815,.7],Pig:[92,171,.23],Goat:[359,418,.7],Hen:[543,675,.12],Chick:[2400,3100,.116]})[name];if(!toneSpec)return;const [hz,top,len]=toneSpec", "guard unsupported ambient animal cue")
+        # Stability builds use their own Android package. Never restore a high
+        # graphics preference on boot; keep the full world and stage assets.
+        data = patch(b"if(!kh52IOS)return Promise.all(items.map(task));",
+                     b"if(!kh52IOS&&!/Android/i.test(navigator.userAgent))return Promise.all(items.map(task));",
+                     "decode initial Android asset batches serially")
+        data = patch(b"const limit=kh52IOS?768:1024;",
+                     b"const limit=kh52IOS||/Android/i.test(navigator.userAgent)?768:1024;",
+                     "cap Android texture upload dimensions")
+        data = patch(
+            b"let mode=kh34Forced||kh34Caveat?2:(kh34Request==='high'?1:kh50Saved??1),",
+            b"let mode=kh34Forced||kh34Caveat?2:0,",
+            "start in Balanced and never restore High after relaunch")
+        data = patch(
+            b"let khAndroidFhdRequested=false;\ntry{khAndroidFhdRequested=localStorage.getItem('khAndroidFhd')==='1';}catch{}\nconst khAndroidFhdActive=()=>kh47Mobile&&mode===1&&khAndroidFhdRequested&&!kh34Forced&&!kh47Recovery&&!kh51BudgetRescue;",
+            b"let khAndroidFhdRequested=false;\nconst khAndroidFhdActive=()=>false;",
+            "disable fixed 1080p for the compatibility preview")
+        data = patch(
+            b"""  if(kh47Mobile&&!$('v7Quality').querySelector('option[value="3"]')){
+   const fhd=document.createElement('option');fhd.value='3';fhd.textContent='Full HD 1080p';$('v7Quality').append(fhd);
+  }
+  if(opts[3])opts[3].disabled=!!(kh34Forced||kh47Recovery||kh51BudgetRescue);""",
+            b"  opts[0].textContent='Balanced (SDR)';opts[1].textContent='High (this session)';\n  opts[0].disabled=opts[1].disabled=!!(kh34Forced||kh47Recovery||kh51BudgetRescue);",
+            "show stable and session-only quality options")
+        data = patch(b"['Auto','High','Low'][mode]",b"['Balanced','High','Low'][mode]","Balanced status label")
+        data = patch(
+            b" if(selection===3&&(kh34Forced||kh47Recovery||kh51BudgetRescue||!kh47Mobile))return;",
+            b" if(selection===3)return;\n if(kh34Forced||kh47Recovery||kh51BudgetRescue)selection=2;",
+            "do not allow High in a recovery session")
+        data = patch(
+            b"""(mode===1&&!kh34Forced?khAndroidTiers[khAndroidTier]:(kh50WarmBudget?[[.66,145000],[.96,270000],[.61,118000]][mode]:[.61,118000]))""",
+            b"[[.72,118000],[.87,160000],[.52,90000]][mode]",
+            "cap Balanced, High and Low rendering budgets from startup")
+        data = patch(
+            b""" if(kh47Mobile&&window.ready&&mode===1&&!flight){khAndroidBudget(dt);}
+ else if(kh47Mobile&&!kh52IOS&&mode===1&&window.ready&&!kh47Recovery&&!kh51BudgetRescue){
+  slow=dt>.048?slow+1:Math.max(0,slow-1);fast=dt<.028?fast+1:0;
+  if(!kh50WarmBudget&&fast>=26){kh50WarmBudget=true;fast=slow=0;resize();}
+  else if(kh50WarmBudget&&slow>=18){kh50WarmBudget=false;fast=slow=0;resize();}
+ }else if(!mode&&frames>12){""",
+            b" if(!mode&&frames>12){",
+            "keep High capped with no automatic upgrade")
+        data = patch(
+            b"\nfunction kh25Frame(now){",
+            b"\n let khAndroidNextFrame=0;\nfunction kh25Frame(now){",
+            "Android draw pacing state")
+        data = patch(
+            b""" if(window.KHMobileLayout?.portrait()){last=now;kh25Schedule();return;}
+ try{draw(now);kh25Errors=0;}""",
+            b""" if(window.KHMobileLayout?.portrait()||document.hidden){last=now;khAndroidNextFrame=0;kh25Schedule();return;}
+  // Reuse the single frame scheduler; cap work, not simulation time.
+  const framePeriod=1000/30;
+  if(now+0.5<khAndroidNextFrame){kh25Schedule();return;}
+  khAndroidNextFrame=khAndroidNextFrame>0&&now-khAndroidNextFrame<framePeriod
+    ?khAndroidNextFrame+framePeriod:now+framePeriod;
+  try{draw(now);kh25Errors=0;}""",
+            "pace Android gameplay to a maximum target of 30 FPS")
+        data = patch(b"kh34RetryButton.textContent='Restart with High graphics';",
+                     b"kh34RetryButton.textContent='Restart in Balanced mode';",
+                     "recovery action no longer forces High")
+        return data
+
     if path == "src/v48-mobile-layout.js":
         data = patch(b"""  move:['Move',11,79,1],look:['Look',91,82,1],run:['Run / boost',20,56,1],
   brake:['Jump / brake',73,81,1],fire:['Punch / use',91,49,1],aim:['Block / aim',81,49,1],
